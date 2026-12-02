@@ -60,7 +60,7 @@ SectionEnd
 
 Section "Uninstall"
   SetShellVarContext current
-  ExecWait '$"$INSTDIR\arcade-shelf.exe$" --quit'
+  ExecWait '"$INSTDIR\arcade-shelf.exe" --quit'
   !insertmacro ArcadeUninstall
   ${If} $ArcadeExitCode == 0
     DeleteRegKey HKCU "Software\Arcade\Shelf"

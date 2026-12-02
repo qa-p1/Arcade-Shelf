@@ -6,8 +6,17 @@ if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
 cmake --install $Build --config Release --prefix $Stage
 if ($LASTEXITCODE -ne 0) { throw "CMake install failed" }
 if (Test-Path "$Stage/bin") { Get-ChildItem "$Stage/bin" | Move-Item -Destination $Stage; Remove-Item "$Stage/bin" }
-& "$QtPrefix/bin/windeployqt.exe" --release --qmldir "$Source/ui" --qmldir "$Source/vendor/arcade-link/design/qml/Arcade" --no-translations "$Stage/arcade-shelf.exe"
+& "$QtPrefix/bin/windeployqt.exe" --release --qmldir "$Source/ui" --qmldir "$Source/vendor/arcade-link/design/qml/Arcade" --no-translations --no-compiler-runtime "$Stage/arcade-shelf.exe"
 if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
+# The VC++ runtime DLLs next to the app (app-local), instead of vc_redist.exe, which nothing ran.
+$CrtArch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "x64" }
+if (!$env:VCToolsRedistDir) { throw "VCToolsRedistDir is not set: run in an MSVC developer environment" }
+$Crt = Get-ChildItem -Directory (Join-Path $env:VCToolsRedistDir $CrtArch) -Filter "Microsoft.VC*.CRT" | Select-Object -First 1
+if (!$Crt) { throw "No VC++ runtime under $env:VCToolsRedistDir\$CrtArch" }
+Copy-Item (Join-Path $Crt.FullName "*.dll") $Stage
+foreach ($Dll in "vcruntime140.dll", "msvcp140.dll") {
+    if (!(Test-Path (Join-Path $Stage $Dll))) { throw "$Dll missing from the payload" }
+}
 if (Test-Path "$QtPrefix/licenses") { Copy-Item -Recurse "$QtPrefix/licenses" "$Stage/share/arcade-shelf/licenses/Qt" }
 New-Item -Force -ItemType Directory $Output | Out-Null
 $OutputPath = (Resolve-Path $Output).Path

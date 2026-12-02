@@ -12,6 +12,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
   link or text), so a flow set to "When something is added to Shelf" runs on it. Nothing is sent while Shelf's Link
   is off, and only to apps that asked to hear it. Needs Arcade Link 1.2.0.
 
+### Fixed
+- Windows: the installer now carries the Visual C++ runtime next to Shelf, so it starts on a PC that doesn't have
+  it, instead of an unused 25 MB `vc_redist.x64.exe` in the app folder.
+- Windows: uninstalling quits a running Shelf first (the quit command was malformed).
+- Windows: the release checks now start the installed Shelf and quit it, so a payload that can't load is caught.
+
 ## [1.1.0] - 2026-11-23
 
 ### Changed
