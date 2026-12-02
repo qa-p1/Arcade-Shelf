@@ -8,7 +8,7 @@ bundle (macOS).
 
 - **Arcade Link** (MIT OR Apache-2.0; Shelf uses the MIT option): the Qt Link module, the QML design kit, the shared
   Windows installer includes, the release generator and the shortcut tools, copied unchanged from
-  https://github.com/qa-p1/Arcade-Link tag `v1.0.13` (commit `a24146fd87ff77ed362f518a414eaf266512f839`). Every file's
+  https://github.com/qa-p1/Arcade-Link tag `v1.2.0` (commit `b6958325eeae73200b4c9693e4ec3967a90055b7`). Every file's
   SHA-256 is in `vendor/arcade-link/VENDORED.json` and `vendor/arcade-link/shared-provenance.json` (`VENDORED.md`,
   checked by `scripts/check-vendor.py`). Licence text: `vendor/arcade-link/LICENSE-MIT`.
 - **Inter** (SIL Open Font License 1.1), the typeface of the design kit, carried by Arcade Link:

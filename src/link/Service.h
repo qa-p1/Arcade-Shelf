@@ -31,6 +31,8 @@ public:
     void stop();
     void refresh();
     void add(QJsonArray inputs, QJsonObject options = {});
+    // What an item.added event says about the items just added: their files, else a link or text.
+    static QJsonObject addedEvent(Store &store, const QStringList &ids);
     void remove(QStringList ids);
     void undo();
     void reorder(QString shelf, QStringList ids);
@@ -73,6 +75,7 @@ private:
     bool busy() const;
     bool target(QString id);
     void finishAdd(const AddResult &result, bool reveal);
+    void announceAdded(const QStringList &ids);
     // One-deep undo, scoped to the collection it happened in. A removal is only hidden until its undo window ends.
     void commitRemoval();
     void clearUndo();

@@ -289,6 +289,9 @@ public:
     bool busy() const { return !m_jobs.isEmpty(); }
     void notifyChanged();
     void notifyMenuChanged();
+    // Something happened here that another app may act on (SPEC §4.3 app.event): Box's Flows start on these.
+    // List each event in the manifest's "events" so it can be chosen.
+    void publishEvent(const QString &event, const QJsonObject &data);
 
 private:
     void onConnection();

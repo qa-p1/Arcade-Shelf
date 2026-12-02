@@ -1435,6 +1435,13 @@ void Server::notifyMenuChanged()
         if (it.value().contains(QStringLiteral("app.changed")) || it.value().contains(QStringLiteral("*"))) it.key()->write(n);
 }
 
+void Server::publishEvent(const QString &event, const QJsonObject &data)
+{
+    const QByteArray n = notificationLine(QStringLiteral("app.event"), {{QStringLiteral("app"), m_appId}, {QStringLiteral("event"), event}, {QStringLiteral("data"), data}});
+    for (auto it = m_topics.cbegin(); it != m_topics.cend(); ++it)
+        if (it.value().contains(QStringLiteral("app.event")) || it.value().contains(QStringLiteral("*"))) it.key()->write(n);
+}
+
 void Server::notifyChanged()
 {
     const QByteArray n = notificationLine(QStringLiteral("app.changed"), {{QStringLiteral("app"), m_appId}});

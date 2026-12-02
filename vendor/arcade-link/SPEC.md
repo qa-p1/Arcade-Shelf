@@ -122,6 +122,7 @@ IDs, which never change.
 | `maxItems` | int | — | Link 1.1: most inputs per run; callers disable the entry above it, with the reason |
 | `requires` | [string] | [] | Link 1.1: `engine:<name>` or `app:<arcade-id>` it needs; callers offer the install |
 | `output` | string | — | Link 1.1: where results go by default: `beside` (next to the input, never overwriting), `downloads`, `ask`, `none` |
+| `live` | bool | false | Link 1.1.3: a quick answer on short text (below) |
 
 **Link 1.1 action fields.** Every one is optional, and an app writes only the
 ones it uses, so older cards are unchanged. A reader treats a malformed value
@@ -137,6 +138,13 @@ Apps built on Link 1.0 ignore them.
   whose kind the pattern takes or refines (`file/svg` reaches
   `browser-image`); `screen/*` → screen; always `palette`. Unknown surface
   names are ignored.
+- *Live*: an action with `live` answers short text ("5 mi", "12 USD", "2+2")
+  in well under 100 ms with a one-line `message` ("5 mi = 8.05 km"), or fails
+  when the text isn't for it. A caller may run it while a menu opens, such as
+  the browser's menu on selected text, and shows the message as the entry's
+  title. Callers run only `live` actions that take `text/plain`, are not
+  `interactive` and have no effects, and give up after their own budget
+  (the browser extension's is 150 ms).
 - *One click*: an action runs from a menu with its form's defaults only when
   it sets `oneClick`, is not `interactive`, and has none of the effects
   `overwrites-files`, `deletes-files`, `uploads-content`, `executes-commands`.
@@ -159,9 +167,11 @@ Apps built on Link 1.0 ignore them.
 Rules:
 
 - Optional schema-1 additions are `menu` (cached app-specific `MenuItem`
-  extras, §4.3), `logs` (log-directory path), `docs: {version}` (bundled user
-  documentation version), and `install` (the receipt method, §8.6, or
-  `dev`). They never imply an action or grant permission.
+  extras, §4.3), `events` (the `app.event`s the app announces, §4.3:
+  `[{id, title, gives?}]`, e.g. `{"id":"text.captured","title":"Lens captures
+  text","gives":"text/plain"}`), `logs` (log-directory path), `docs: {version}`
+  (bundled user documentation version), and `install` (the receipt method,
+  §8.6, or `dev`). They never imply an action or grant permission.
 - Tools may publish `settings.trayHost: {enabled, excluded:[arcade-id]}`.
   Missing or disabled means every app owns its icon. Hosting requires a
   running Tools endpoint and its live `tray.host` answer, not just this cache.
@@ -289,7 +299,15 @@ and Pick color; Shelf New shelf; Box Open pipelines; Wheel Show wheel.
 After a change send `app.changed {app,menu:true}` and refresh the manifest
 cache. Cached items do not replace live invocation validation.
 
-Notifications: `job.progress {job, fraction?, message}`, `job.done {job,
+**Events.** `app.event {app, event, data}` tells subscribers that something
+happened in `app` that another app may act on: Box's Flows start on them.
+`event` is an id from the app's manifest `events`; `data` holds what it made,
+as `{text?, files?:[path], url?}`. An app sends it only to connections that
+subscribed to `app.event` (or `*`), and only for things a person did or asked
+for. A receiver treats `data` like any other input: it never grants
+permission, and files are read only through the receiver's own checks.
+
+Notifications: `app.event {app, event, data}`, `job.progress {job, fraction?, message}`, `job.done {job,
 status: "success"|"error"|"cancelled", outputs, message?, data?, error?}`,
 `app.changed {app,menu?:true}`, `tray.host {hosted:bool,restarting?:bool}`.
 The `tray.host` topic sends an initial answer when subscribed and subsequent
@@ -476,7 +494,11 @@ from that AppImage's own mount).
 - **Results:** files an action returns are copied, never overwriting
   (`name (1).ext`), next to the input (file menus) or to the output folder
   (`outputFolder`, else Downloads; browser), or the user is asked when
-  `askWhere` is set. Clicks on one action within 400 ms run as one job.
+  `askWhere` is set. Clicks on one action within 400 ms run as one job. A
+  run needs an input, except for an action whose `accepts` is empty (a
+  password generator, a timer), which runs once with none. Jobs started from
+  the browser are announced by the extension, not by the helper's own
+  system notification.
 - **Browser:** the extension talks native messaging to host
   `dev.arcade.helper` (a u32 length in native byte order, then UTF-8 JSON;
   at most 1 MiB out and 64 MiB in). Only the Arcade extension's ID is let in:
