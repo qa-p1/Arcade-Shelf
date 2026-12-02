@@ -40,7 +40,7 @@ QJsonObject manifest(bool enabled, QString shortcut)
     QJsonArray shortcuts;
     const QString canonical = ArcadeLink::Accelerator::normalize(shortcut);
     if (!canonical.isEmpty()) shortcuts.append(QJsonObject{{"id", "show-shelf"}, {"accelerator", canonical}});
-    return {{"schema", 1}, {"id", AppId}, {"name", "Arcade Shelf"}, {"version", Version}, {"link", QJsonObject{{"protocol", QJsonArray{1}}}}, {"executable", ArcadeLink::executablePath()}, {"launch", QJsonObject{{"background", QJsonArray{"--background"}}}}, {"shortcuts", shortcuts}, {"settings", QJsonObject{{"linkEnabled", enabled}}}, {"actions", enabled ? publicActions() : QJsonArray{}}, {"menu", trayMenu()}, {"logs", dataRoot() + "/logs"}, {"docs", QJsonObject{{"version", Version}}}, {"install", ArcadeApp::installMethod(AppId)}};
+    return {{"schema", 1}, {"id", AppId}, {"name", "Arcade Shelf"}, {"version", Version}, {"link", QJsonObject{{"protocol", QJsonArray{1}}}}, {"executable", ArcadeLink::executablePath()}, {"launch", QJsonObject{{"background", QJsonArray{"--background"}}}}, {"shortcuts", shortcuts}, {"settings", QJsonObject{{"linkEnabled", enabled}}}, {"actions", enabled ? publicActions() : QJsonArray{}}, {"menu", trayMenu()}, {"logs", dataRoot() + "/logs"}, {"docs", QJsonObject{{"version", Version}}}, {"events", QJsonArray{QJsonObject{{"id", "item.added"}, {"title", "Something is added to Shelf"}}}}, {"install", ArcadeApp::installMethod(AppId)}};
 }
 QString dataRoot()
 {
@@ -423,7 +423,33 @@ void Service::finishAdd(const AddResult &result, bool reveal)
         m_undoShelf = result.result.value(QStringLiteral("data")).toObject().value(QStringLiteral("shelf")).toObject().value(QStringLiteral("id")).toString();
     }
     refresh();
+    announceAdded(result.addedIds);
     emit feedback(result.result["message"].toString(), reveal);
+}
+QJsonObject Service::addedEvent(Store &store, const QStringList &ids)
+{
+    QJsonArray files;
+    QString url, text;
+    for (const auto &id : ids) {
+        const QJsonObject item = store.item(id);
+        const QString path = item.value(QStringLiteral("path")).toString();
+        const QString type = item.value(QStringLiteral("type")).toString();
+        if (!path.isEmpty()) files << path;
+        else if (type == QStringLiteral("text/url") && url.isEmpty()) url = item.value(QStringLiteral("text")).toString();
+        else if (text.isEmpty()) text = item.value(QStringLiteral("text")).toString();
+    }
+    QJsonObject data;
+    if (!files.isEmpty()) data.insert(QStringLiteral("files"), files);
+    if (!url.isEmpty()) data.insert(QStringLiteral("url"), url);
+    if (!text.isEmpty()) data.insert(QStringLiteral("text"), text);
+    return data;
+}
+void Service::announceAdded(const QStringList &ids)
+{
+    // Box's Flows can start when something lands on the Shelf. Only apps that asked to hear it get it.
+    if (!m_server || ids.isEmpty()) return;
+    const QJsonObject data = addedEvent(*m_store, ids);
+    if (!data.isEmpty()) m_server->publishEvent(QStringLiteral("item.added"), data);
 }
 void Service::add(QJsonArray inputs, QJsonObject options)
 {

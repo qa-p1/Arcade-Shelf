@@ -40,6 +40,7 @@ public:
     QString root() const { return m_root; }
     QJsonArray shelves();
     QJsonArray items(QString shelfId);
+    QJsonObject item(const QString &id);
     QString activeShelf();
     bool setActiveShelf(QString id);
     AddResult add(QJsonArray inputs, QJsonObject options = {});
@@ -74,7 +75,6 @@ private:
     bool m_boundariesRecorded = false;
     bool exec(const QString &sql);
     bool hasShelf(const QString &id);
-    QJsonObject item(const QString &id);
     bool removeOwnedPath(const QString &path);
     bool privateOwnedDirectory(const QString &path);
     bool ownedStorageSafe() const;

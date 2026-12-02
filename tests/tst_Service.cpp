@@ -34,6 +34,28 @@ private slots:
         QVERIFY((QStringList{"dev", "manual", "appimage", "macos-bundle", "windows-installer"}.contains(m["install"].toString())));
         QCOMPARE(manifest(true, "ctrl + alt + s")["shortcuts"].toArray().first().toObject()["accelerator"].toString(), QString("Ctrl+Alt+S"));
     }
+    // Box's Flows start on item.added: the files just added, else a link or text.
+    void addedEventCarriesFilesThenLinkOrText()
+    {
+        QTemporaryDir d;
+        QVERIFY(d.isValid());
+        Store store(d.path() + "/store");
+        QString error;
+        QVERIFY2(store.open(&error), qPrintable(error));
+        QFile f(d.path() + "/a.txt");
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("hello");
+        f.close();
+        const auto files = store.add(QJsonArray{ArcadeLink::fileContent(f.fileName()), ArcadeLink::textContent("text/plain", "note")});
+        QVERIFY2(!files.error.isError(), qPrintable(files.error.message));
+        const auto event = Service::addedEvent(store, files.addedIds);
+        QCOMPARE(event["files"].toArray(), QJsonArray{f.fileName()});
+        QCOMPARE(event["text"].toString(), QString("note"));
+        const auto link = store.add(QJsonArray{ArcadeLink::textContent("text/url", "https://example.com/")});
+        QCOMPARE(Service::addedEvent(store, link.addedIds), (QJsonObject{{"url", "https://example.com/"}}));
+        QVERIFY(Service::addedEvent(store, {}).isEmpty());
+        QCOMPARE(manifest()["events"].toArray().first().toObject()["id"].toString(), QString("item.added"));
+    }
     void hubMethodsAndPortableHandoff()
     {
         QTemporaryDir root;

@@ -42,9 +42,9 @@ Shelf has no package-manager dependencies except GitHub Actions. A pull request 
 advisory fails `actions/dependency-review-action`, and Dependabot proposes weekly, grouped updates for them
 (`.github/workflows/ci.yml`, job `dependency-review`; `.github/dependabot.yml`). The `jurplel/install-qt-action` is pinned
 to a commit; the other actions are referenced by major-version tag, and Link's reusable release workflows by the tag
-`v1.0.13`. Qt is pinned in `.github/workflows/ci.yml` to **6.8.3** (with the `qtimageformats` module) and installed by the
+`v1.1.1`. Qt is pinned in `.github/workflows/ci.yml` to **6.8.3** (with the `qtimageformats` module) and installed by the
 `jurplel/install-qt-action`; Dependabot does not update it, it is changed by hand. Arcade Link is vendored at a pinned tag,
-`v1.0.13` (commit `a24146fd87ff77ed362f518a414eaf266512f839`), with the SHA-256 of every vendored file recorded in
+`v1.2.0` (commit `b6958325eeae73200b4c9693e4ec3967a90055b7`), with the SHA-256 of every vendored file recorded in
 `vendor/arcade-link/VENDORED.json` and `vendor/arcade-link/shared-provenance.json` (`VENDORED.md`); `scripts/check-vendor.py`
 re-checks those hashes, offline, and CI runs it through `scripts/check.py`.
 

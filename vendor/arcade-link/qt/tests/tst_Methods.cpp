@@ -34,6 +34,31 @@ class MethodsTest : public QObject {
     server.restart = [](const QString &) {};
   }
 private slots:
+  void appEventsReachSubscribers() {
+    QTemporaryDir root;
+    const auto loc = Locations::under(root.path());
+    Server server(Ids::Shelf, QStringLiteral("1.2"), loc);
+    QVERIFY(server.start());
+    std::atomic_bool subscribed{false};
+    QJsonObject message;
+    auto *thread = QThread::create([&] {
+      Error error;
+      auto client = Client::connect(loc, Ids::Shelf, Ids::Box,
+                                   QStringLiteral("1.2"), 3000, &error);
+      if (!client || !client->subscribe({QStringLiteral("app.event")}, &error)) return;
+      subscribed = true;
+      client->nextNotification(&message, &error, 4000);
+    });
+    thread->start();
+    QTRY_VERIFY_WITH_TIMEOUT(subscribed.load(), 4000);
+    server.publishEvent(QStringLiteral("item.added"), {{QStringLiteral("files"), QJsonArray{QStringLiteral("/tmp/a.png")}}});
+    QTRY_VERIFY_WITH_TIMEOUT(thread->isFinished(), 5000);
+    delete thread;
+    QCOMPARE(message.value(QStringLiteral("method")).toString(), QStringLiteral("app.event"));
+    const auto params = message.value(QStringLiteral("params")).toObject();
+    QCOMPARE(params.value(QStringLiteral("app")).toString(), Ids::Shelf);
+    QCOMPARE(params.value(QStringLiteral("event")).toString(), QStringLiteral("item.added"));
+  }
   void destroyingServerWithALiveJobDisconnectsSafely() {
     QTemporaryDir root;
     const auto loc = Locations::under(root.path());

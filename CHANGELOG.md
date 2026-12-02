@@ -5,6 +5,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-02
+
+### Added
+- Box flows can start when something is added to Shelf. Shelf tells Arcade Box what was added (its files, else the
+  link or text), so a flow set to "When something is added to Shelf" runs on it. Nothing is sent while Shelf's Link
+  is off, and only to apps that asked to hear it. Needs Arcade Link 1.2.0.
+
 ## [1.1.0] - 2026-11-23
 
 ### Changed
