@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import sqlite3
@@ -348,6 +349,33 @@ class ShelfProcessTests(unittest.TestCase):
         self.assertEqual(manifest["menu"][0]["id"], "new-shelf")
         self.assertEqual(original.read_text(), "source stays untouched")
 
+    def restart_diagnostics(self, first_pid: int) -> str:
+        """What a failed restart left behind: the endpoint, the Shelf processes and their output."""
+        lines = [f"old pid {first_pid}"]
+        for path in (self.shelf.endpoint, self.shelf.control):
+            try:
+                text = re.sub(r'"token":\s*"[^"]*"', '"token": "…"', path.read_text())
+                lines.append(f"{path.name} ({path.parent}): {text}")
+            except OSError as error:
+                lines.append(f"{path}: {error}")
+        try:
+            lines.append(subprocess.run(["pgrep", "-af", "arcade-shelf"], capture_output=True, text=True).stdout.strip()
+                         or "no arcade-shelf processes")
+        except OSError as error:
+            lines.append(f"pgrep: {error}")
+        try:
+            self.shelf.log.flush()
+        except ValueError:
+            pass
+        try:
+            lines.append("output:\n" + self.shelf.log_path.read_text(errors="replace")[-4000:])
+        except OSError as error:
+            lines.append(f"output: {error}")
+        for log in sorted(self.shelf.root.rglob("*.log")):
+            if log != self.shelf.log_path:
+                lines.append(f"{log}:\n" + log.read_text(errors="replace")[-2000:])
+        return "\n".join(lines)
+
     def test_restart_acknowledges_and_preserves_background_mode(self):
         self.shelf.start()
         first_pid = json.loads(self.shelf.endpoint.read_text())["pid"]
@@ -366,7 +394,7 @@ class ShelfProcessTests(unittest.TestCase):
                 pass
             time.sleep(0.01)
         else:
-            self.fail("Replacement Shelf did not become ready after app.restart")
+            self.fail("Replacement Shelf did not become ready after app.restart\n" + self.restart_diagnostics(first_pid))
         # The replacement is not this test's child: quit it and wait for the
         # process itself, so profile cleanup never races its own shutdown.
         with LinkClient(self.shelf.endpoint) as client:
