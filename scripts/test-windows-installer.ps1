@@ -53,6 +53,27 @@ try {
     Write-Host $Status
     if ($LASTEXITCODE -ne 0) { throw "Installed integration status failed ($LASTEXITCODE)" }
     if (($Status | ConvertFrom-Json).receipt.id -ne "arcade.shelf") { throw "Integration status has no Shelf receipt" }
+    # Start the installed app for real, so its QML must load from the installed payload, then quit it.
+    $Shelf = Start-Process -FilePath "$InstallDir/arcade-shelf.exe" -ArgumentList "--background" -PassThru
+    $Running = $false
+    for ($Try = 0; $Try -lt 60 -and !$Running -and !$Shelf.HasExited; $Try++) {
+        Start-Sleep -Milliseconds 500
+        $Probe = & "$InstallDir/arcade-shelf.exe" --status | Out-String
+        try { $Running = ($Probe | ConvertFrom-Json).running -eq $true } catch { $Running = $false }
+    }
+    if ($Running) { Start-Sleep -Seconds 3 }
+    $Log = Get-ChildItem -LiteralPath $Root -Recurse -Filter "arcade-shelf.log" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($Log) { Get-Content -LiteralPath $Log.FullName | Write-Host }
+    if (!$Running -or $Shelf.HasExited) {
+        if (!$Shelf.HasExited) { Stop-Process -Id $Shelf.Id -Force }
+        throw "Installed Shelf did not start and stay running"
+    }
+    if ($Log -and (Select-String -LiteralPath $Log.FullName -Pattern "is not installed|Cannot load library|plugin cannot be loaded" -Quiet)) {
+        Stop-Process -Id $Shelf.Id -Force
+        throw "Installed Shelf could not load part of its payload"
+    }
+    & "$InstallDir/arcade-shelf.exe" --quit | Out-Null
+    if (!$Shelf.WaitForExit(15000)) { Stop-Process -Id $Shelf.Id -Force; throw "Installed Shelf did not quit" }
     Uninstall-Shelf $InstallDir "uninstall-primary.exe"
     if ((Test-Path $ReceiptPath) -or (Test-Path $Receipt.integration.cli) -or (Test-Path $Receipt.integration.desktopEntry)) {
         throw "Receipt or integration remained after uninstall"

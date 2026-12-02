@@ -11,6 +11,8 @@
   <a href="https://github.com/qa-p1/Arcade-Shelf/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/qa-p1/Arcade-Shelf/ci.yml?branch=main&label=CI" alt="CI status"></a>
 </p>
 
+> **Made on Linux.** The owner develops the Arcade apps on Linux, mainly on Hyprland, and that is where they are used every day and work best. Windows and macOS builds are published too, but they get much less testing. If something does not work on your system, issues and pull requests are welcome.
+
 ---
 
 Arcade Shelf is a floating place to collect files, folders, images, text and links while you work. Keep useful references together, then drag or send selected content to another app. It is written in C++20 with Qt 6 and Qt Quick: no Electron, bundled browser, account, or telemetry.
