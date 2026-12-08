@@ -224,7 +224,7 @@ jobs:
   # above; Tier 2: start, --status, tray and quit on sway, KWin, Mutter and X11.
   desktop:
     needs: package
-    uses: qa-p1/Arcade-Link/.github/workflows/desktop-e2e.yml@v1.1.1
+    uses: qa-p1/Arcade-Link/.github/workflows/desktop-e2e.yml@v1.2.0
     with:
       name: shelf
       test: tests/desktop/shelf_desktop.py
@@ -233,7 +233,7 @@ jobs:
       link-ref: v1.1.1
   desktop-tier2:
     needs: package
-    uses: qa-p1/Arcade-Link/.github/workflows/desktop-tier2.yml@v1.1.1
+    uses: qa-p1/Arcade-Link/.github/workflows/desktop-tier2.yml@v1.2.0
     with:
       artifact: package-linux-x64
       link-ref: v1.1.1
