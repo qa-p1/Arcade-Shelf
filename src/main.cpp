@@ -28,7 +28,21 @@
 #include <QElapsedTimer>
 #include <QDir>
 #include <QFile>
+#include <QSettings>
+#include <QAbstractNativeEventFilter>
+#include <functional>
 #include <QtQml/QQmlExtensionPlugin>
+
+#ifdef Q_OS_WIN
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <malloc.h>
+#include <windows.h>
+#endif
 
 // The Arcade design kit, compiled in as a static QML module.
 Q_IMPORT_QML_PLUGIN(ArcadePlugin)
@@ -44,8 +58,42 @@ void releaseFreedHeap()
 {
 #if defined(__GLIBC__)
     arcade_trim();
+#elif defined(Q_OS_WIN)
+    _heapmin();
+    SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
 #endif
 }
+
+#ifdef Q_OS_WIN
+// The taskbar's own theme (it can differ from the apps' theme).
+bool windowsLightTaskbar()
+{
+    QSettings personalize(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+                          QSettings::NativeFormat);
+    return personalize.value(QStringLiteral("SystemUsesLightTheme"), 0).toInt() != 0;
+}
+
+class TaskbarThemeWatcher final : public QAbstractNativeEventFilter {
+public:
+    explicit TaskbarThemeWatcher(std::function<void()> changed) : m_changed(std::move(changed)), m_light(windowsLightTaskbar()) {}
+    bool nativeEventFilter(const QByteArray &, void *message, qintptr *) override
+    {
+        const auto *msg = static_cast<const MSG *>(message);
+        if (msg && msg->message == WM_SETTINGCHANGE && msg->lParam && lstrcmpiW(reinterpret_cast<LPCWSTR>(msg->lParam), L"ImmersiveColorSet") == 0) {
+            const bool light = windowsLightTaskbar();
+            if (light != m_light) {
+                m_light = light;
+                m_changed();
+            }
+        }
+        return false;
+    }
+
+private:
+    std::function<void()> m_changed;
+    bool m_light;
+};
+#endif
 
 // Asks the Shelf that owns `root` to quit and waits for it. True when none runs there.
 bool quitResident(const QString &root, QString *message)
@@ -71,14 +119,16 @@ bool quitResident(const QString &root, QString *message)
 }
 
 // The tray icon: Shelf's glyph, monochrome (STANDARD §8). White on the
-// usual dark Linux and Windows panels; on macOS a black template image the
-// menu bar tints for its appearance.
+// usual dark Linux panels and dark Windows taskbars, dark on a light Windows
+// taskbar; on macOS a black template image the menu bar tints for its appearance.
 QIcon trayIcon()
 {
     QFile file(QStringLiteral(":/qt/qml/ArcadeShelf/assets/glyph.svg"));
     if (!file.open(QIODevice::ReadOnly)) return {};
 #ifdef Q_OS_MACOS
     const QByteArray ink = "#000000";
+#elif defined(Q_OS_WIN)
+    const QByteArray ink = windowsLightTaskbar() ? "#111111" : "#ffffff";
 #else
     const QByteArray ink = "#ffffff";
 #endif
@@ -155,7 +205,13 @@ int main(int argc, char **argv)
     // The X11 window class is the application name: the OS identifier, as
     // the desktop entry's StartupWMClass says (STANDARD §10).
     QCoreApplication::setOrganizationName("arcade");
+#ifdef Q_OS_WIN
+    // Windows has no window class to match; Qt's own cache goes to
+    // %LOCALAPPDATA%\arcade\Shelf, next to every other Arcade app's folder.
+    QCoreApplication::setApplicationName(QStringLiteral("Shelf"));
+#else
     QCoreApplication::setApplicationName(Shelf::OsId);
+#endif
     QCoreApplication::setApplicationVersion(Shelf::Version);
     // Cheap CLI paths do not connect to a compositor, create directories, or register anything.
     if (arguments.contains("--version") || arguments.contains("--arcade-manifest")) {
@@ -169,8 +225,16 @@ int main(int argc, char **argv)
         return 2;
     }
     const bool headless = ArcadeApp::isHeadlessIntegrationCommand(arguments) || arguments.contains("--silent") || arguments.contains("--quit") || arguments.contains("--status") || arguments.contains("--hide") || arguments.contains("--restart") || arguments.contains("--help") || arguments.contains("-h");
+    // When a resident is already holding instance.lock, forwarding commands
+    // (--add, --show, --toggle, --settings) only need QCoreApplication and IPC.
+    bool residentProbe = false;
+    if (!headless && !arguments.contains("--wait-for-exit")) {
+        QLockFile probeLock(Shelf::dataRoot() + QStringLiteral("/instance.lock"));
+        probeLock.setStaleLockTime(0);
+        if (!probeLock.tryLock(0)) residentProbe = true;
+    }
     std::unique_ptr<QCoreApplication> application;
-    if (headless) application = std::make_unique<QCoreApplication>(argc, argv);
+    if (headless || residentProbe) application = std::make_unique<QCoreApplication>(argc, argv);
     else application = std::make_unique<QApplication>(argc, argv);
     auto &app = *application;
     QCommandLineParser parser;
@@ -219,12 +283,25 @@ int main(int argc, char **argv)
     if (parser.isSet("channel") && (!parser.isSet("install") || !QStringList{"stable", "nightly"}.contains(parser.value("channel"))))
         return invalidCli("--channel requires --install and a value of stable or nightly.");
     if (installActionCount) return ArcadeApp::runIntegrationCommand(installSpec(), arguments);
-    if (!headless && ArcadeApp::offerInstall(installSpec(), arguments)) return 0;
+    // Say what is wrong with the path itself, not "can't open this kind of content" (SH-1, SH-2), before
+    // contacting or starting a resident. QTextStream, not qCritical: a Windows GUI-subsystem build sends
+    // qCritical to the debugger, not to the stderr the caller captured.
+    if (parser.isSet("add")) {
+        const QFileInfo added(parser.value("add"));
+        if (!added.exists()) {
+            QTextStream(stderr) << "arcade-shelf: "
+                                << (added.isSymLink() ? QStringLiteral("%1 points to something that no longer exists.").arg(QDir::toNativeSeparators(added.filePath()))
+                                                      : QStringLiteral("No such file or folder: %1").arg(QDir::toNativeSeparators(added.filePath())))
+                                << '\n';
+            return 1;
+        }
+    }
+    if (!headless && !residentProbe && ArcadeApp::offerInstall(installSpec(), arguments)) return 0;
     // A real start moves the folder from before 0.4 (STANDARD §10). An older
     // Shelf still running there is asked to quit first, so nothing writes to
     // it mid-copy. --status and --quit only look.
     QStringList migrationNotes;
-    if (!headless && !Shelf::legacyDataRoots().isEmpty()) {
+    if (!headless && !residentProbe && !Shelf::legacyDataRoots().isEmpty()) {
         for (const QString &legacy : Shelf::legacyDataRoots()) {
             QString message;
             if (!quitResident(legacy, &message)) migrationNotes << message;
@@ -286,20 +363,11 @@ int main(int argc, char **argv)
             const QString action = parser.isSet("settings") ? "internal.settings" : parser.isSet("toggle") ? "internal.toggle"
                                                                                                            : "internal.add";
             QJsonArray inputs;
-            if (parser.isSet("add")) {
-                // Say what is wrong with the path itself, not "can't open this kind of content" (SH-1, SH-2).
-                const QFileInfo added(parser.value("add"));
-                if (!added.exists()) {
-                    qCritical("%s", qPrintable(added.isSymLink() ? QStringLiteral("%1 points to something that no longer exists.").arg(added.filePath())
-                                                                 : QStringLiteral("No such file: %1").arg(added.filePath())));
-                    return 1;
-                }
-                inputs << ArcadeLink::fileContent(added.absoluteFilePath());
-            }
+            if (parser.isSet("add")) inputs << ArcadeLink::fileContent(QFileInfo(parser.value("add")).absoluteFilePath());
             client->call("invoke", {{"action", action}, {"inputs", inputs}}, &error, 5000);
         } else client->call("app.activate", {}, &error, 1000);
         if (error.isError()) {
-            qCritical("%s", qPrintable(error.userMessage("Arcade Shelf")));
+            QTextStream(stderr) << "arcade-shelf: " << error.userMessage("Arcade Shelf") << '\n';
             return 1;
         }
         return 0;
@@ -307,6 +375,11 @@ int main(int argc, char **argv)
     if (headless) {
         if (parser.isSet("status")) QTextStream(stdout) << QJsonDocument(QJsonObject{{"running", false}, {"version", Shelf::Version}}).toJson(QJsonDocument::Compact) << '\n';
         return 0;
+    }
+    if (residentProbe) {
+        // The resident exited between the fast probe and lock acquisition; relaunch with QApplication.
+        lock.unlock();
+        return QProcess::startDetached(QCoreApplication::applicationFilePath(), arguments) ? 0 : 1;
     }
     // An installed copy from before 0.4: its launcher and login entry move to dev.arcade.Shelf.
     ArcadeApp::migrateIntegration(installSpec());
@@ -352,7 +425,7 @@ int main(int argc, char **argv)
         releaseFreedHeap();
     });
     QObject::connect(&controller, &Shelf::Controller::changed, &hideRelease, [&controller, &hideRelease] {
-        hideRelease.setOpen(controller.expanded() && controller.visible());
+        hideRelease.setOpen(controller.settingsOpen() || (controller.expanded() && controller.visible()));
     });
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     engine.loadFromModule("ArcadeShelf", "Main");
@@ -369,6 +442,12 @@ int main(int argc, char **argv)
     controller.attachWindow(window);
     gui->setWindowIcon(QIcon(QStringLiteral(":/qt/qml/ArcadeShelf/assets/icon.svg")));
     QSystemTrayIcon tray(trayIcon());
+#ifdef Q_OS_WIN
+    // The taskbar can switch between light and dark while Shelf runs: Windows
+    // broadcasts WM_SETTINGCHANGE "ImmersiveColorSet" to top-level windows.
+    TaskbarThemeWatcher taskbarTheme([&tray] { tray.setIcon(trayIcon()); });
+    gui->installNativeEventFilter(&taskbarTheme);
+#endif
     QMenu menu;
     // STANDARD §5.1 tray order; left click opens Shelf, right click shows this menu.
     menu.addAction("Open Arcade Shelf", &controller, &Shelf::Controller::show);
