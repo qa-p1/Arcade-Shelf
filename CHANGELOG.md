@@ -5,6 +5,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-11
+
+### Fixed
+- **Windows Settings window placement and stacking.** `Settings — Arcade Shelf` now opens as an independent, non-topmost top-level window centered and clamped inside the monitor working area instead of inheriting `TopMost` and opening off-screen above a docked capsule.
+- **Windows Reveal in Folder and drag-out cleanup.** `Desktop::reveal()` now uses `SHOpenFolderAndSelectItems` so files with spaces or commas select cleanly in a single Explorer window; `Desktop::startDrag()` releases `QDrag` on Windows and macOS so `dragFinished` fires immediately without leaking.
+- **Unsupported Windows backdrop toggle.** The Backdrop blur toggle is hidden on Windows where Qt 6's layered frameless surface cannot host DWM system backdrop materials.
+- **Docked panel placement and `--show` startup.** `Desktop::arrange()` uses `arrangedGeometry()` on non-Hyprland platforms and `Controller` waits for the first snapshot before persisting geometry, preserving right/edge docking across `--show` and `Esc`/collapse.
+- **Faster and clearer CLI `--add` on Windows.** `--add <path>` validates existence before starting a resident GUI, writes errors directly to `stderr`, and uses a lightweight `QCoreApplication` when forwarding commands to an already-running Shelf.
+- **Windows paths, SVG thumbnails, tray icon, packaging, and heap trimming.** Plain-text copied/dragged file paths and `--arcade-manifest` logs use native backslashes; `.svg` items render vector thumbnails; the tray icon adapts to the Windows light/dark taskbar theme; Windows cache uses `arcade\Shelf` and skips `qmltooling` debugger DLLs; `openLicences()` finds the packaged Windows licenses folder; and `releaseFreedHeap()` trims the Windows heap and working set after startup, panel collapse, and closing Settings.
+
 ## [1.2.0] - 2026-12-02
 
 ### Added
