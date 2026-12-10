@@ -227,11 +227,16 @@ int main(int argc, char **argv)
     const bool headless = ArcadeApp::isHeadlessIntegrationCommand(arguments) || arguments.contains("--silent") || arguments.contains("--quit") || arguments.contains("--status") || arguments.contains("--hide") || arguments.contains("--restart") || arguments.contains("--help") || arguments.contains("-h");
     // When a resident is already holding instance.lock, forwarding commands
     // (--add, --show, --toggle, --settings) only need QCoreApplication and IPC.
+    // Only treat an existing lock with LockFailedError as an active resident;
+    // a missing data directory makes tryLock() fail with UnknownError.
     bool residentProbe = false;
     if (!headless && !arguments.contains("--wait-for-exit")) {
-        QLockFile probeLock(Shelf::dataRoot() + QStringLiteral("/instance.lock"));
-        probeLock.setStaleLockTime(0);
-        if (!probeLock.tryLock(0)) residentProbe = true;
+        const QString lockPath = Shelf::dataRoot() + QStringLiteral("/instance.lock");
+        if (QFileInfo::exists(lockPath)) {
+            QLockFile probeLock(lockPath);
+            probeLock.setStaleLockTime(0);
+            if (!probeLock.tryLock(0) && probeLock.error() == QLockFile::LockFailedError) residentProbe = true;
+        }
     }
     std::unique_ptr<QCoreApplication> application;
     if (headless || residentProbe) application = std::make_unique<QCoreApplication>(argc, argv);
