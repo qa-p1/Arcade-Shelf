@@ -207,6 +207,17 @@ qreal Backdrop::boundedRadius(qreal radius, const QRectF &region)
     return qIsFinite(radius) ? qBound(qreal(0), radius, qMin(region.width(), region.height()) / 2) : 0;
 }
 
+bool Backdrop::supported()
+{
+#ifdef Q_OS_WIN
+    // Qt 6 frameless transparent windows set WS_EX_LAYERED, which cannot host
+    // DWMWA_SYSTEMBACKDROP_TYPE without breaking capsule alpha transparency.
+    return false;
+#else
+    return true;
+#endif
+}
+
 void Backdrop::setState(bool active, const QString &status)
 {
     if (m_active == active && m_status == status) return;

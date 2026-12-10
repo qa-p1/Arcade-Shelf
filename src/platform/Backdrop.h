@@ -37,6 +37,7 @@ public:
     // Region and radius are logical pixels, matching Qt Quick geometry.
     static QRectF boundedRegion(const QRectF &region, const QSize &windowSize);
     static qreal boundedRadius(qreal radius, const QRectF &region);
+    static bool supported();
 
     bool nativeEventFilter(const QByteArray &eventType, void *message,
                            qintptr *result) override;

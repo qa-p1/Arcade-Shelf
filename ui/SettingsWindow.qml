@@ -11,13 +11,23 @@ Window {
     required property ShelfController shelf
     objectName: "settingsWindow"
     title: "Settings — Arcade Shelf"
+    transientParent: null
+    flags: Qt.Window
     width: Theme.settingsWidth
     height: Theme.settingsHeight
     minimumWidth: Theme.windowMinWidth
     minimumHeight: Theme.windowMinHeight
-    visible: true
+    visible: false
     color: Theme.bg
     onClosing: root.shelf.settingsOpen = false
+    Component.onCompleted: {
+        const area = root.shelf.settingsGeometry(root.width, root.height);
+        root.width = area.width;
+        root.height = area.height;
+        root.x = area.x;
+        root.y = area.y;
+        root.visible = true;
+    }
 
     readonly property var pages: [
         { title: "General", icon: "settings", subtitle: "How Shelf looks, floats and starts." },
@@ -105,6 +115,7 @@ Window {
                 }
                 SwitchRow {
                     objectName: "backdropToggle"
+                    visible: root.shelf.backdropSupported
                     title: "Backdrop blur"
                     subtitle: root.shelf.backdropEnabled && !root.shelf.backdropActive
                         ? "On, but your desktop doesn't offer a blur here, so Shelf stays opaque."

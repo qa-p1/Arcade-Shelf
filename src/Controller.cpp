@@ -33,7 +33,8 @@ Controller::Controller(QString root, bool background, QObject *parent)
     connect(&m_thread, &QThread::finished, m_service, &QObject::deleteLater);
     connect(&m_backdrop, &Backdrop::changed, this, &Controller::changed);
     connect(m_service, &Service::snapshot, this, [this](QJsonArray collections, QJsonArray content, QString active, QJsonObject settings, bool undo, qint64 ownedContentBytes) {
-        const bool first = m_settings.isEmpty();
+        const bool first = !m_snapshotReceived;
+        m_snapshotReceived = true;
         const QString previousShortcut = shortcut();
         const bool previousAlwaysOnTop = alwaysOnTop();
         const QString oldActive = m_active;
@@ -201,6 +202,15 @@ void Controller::attachWindow(QWindow *window)
     m_desktop.setAlwaysOnTop(window, alwaysOnTop());
     if (!m_settings.isEmpty()) applyWindowPreferences();
 }
+QRect Controller::settingsGeometry(int width, int height) const
+{
+    QScreen *screen = m_window && m_window->screen() ? m_window->screen() : QGuiApplication::primaryScreen();
+    const QRect usable = screen ? screen->availableGeometry() : QRect(0, 0, 1280, 800);
+    const QSize clamped(qMin(qMax(width, 320), usable.width()), qMin(qMax(height, 240), usable.height()));
+    return QRect(usable.x() + (usable.width() - clamped.width()) / 2,
+                 usable.y() + (usable.height() - clamped.height()) / 2,
+                 clamped.width(), clamped.height());
+}
 void Controller::applyWindowPreferences()
 {
     if (!m_window) return;
@@ -306,7 +316,7 @@ QVariantList Controller::items() const
         auto o = v.toObject();
         if (!eligible(o)) continue;
         if (!m_filter.isEmpty() && !o["name"].toString().contains(m_filter, Qt::CaseInsensitive) && !o["text"].toString().contains(m_filter, Qt::CaseInsensitive) && !o["path"].toString().contains(m_filter, Qt::CaseInsensitive)) continue;
-        if (o["type"] == "file/image" && o["available"].toBool()) o["thumbnail"] = "image://thumb/" + QString::fromLatin1(QUrl::toPercentEncoding(o["path"].toString()));
+        if ((o["type"] == "file/image" || o["type"] == "file/svg") && o["available"].toBool()) o["thumbnail"] = "image://thumb/" + QString::fromLatin1(QUrl::toPercentEncoding(o["path"].toString()));
         m_itemsCache << o.toVariantMap();
     }
     m_itemsCacheValid = true;
@@ -897,9 +907,9 @@ void Controller::openUserGuide()
 }
 void Controller::openLicences()
 {
-    // The packaged copy (Linux share/, macOS Resources/), else the notices online.
+    // The packaged copy (Windows/Linux share/, macOS Resources/), else the notices online.
     const QString app = QCoreApplication::applicationDirPath();
-    for (const QString &folder : {app + QStringLiteral("/../share/arcade-shelf/licenses"), app + QStringLiteral("/../Resources/licenses")}) {
+    for (const QString &folder : {app + QStringLiteral("/share/arcade-shelf/licenses"), app + QStringLiteral("/../share/arcade-shelf/licenses"), app + QStringLiteral("/../Resources/licenses")}) {
         if (QFileInfo(folder).isDir()) {
             QDesktopServices::openUrl(QUrl::fromLocalFile(QDir(folder).absolutePath()));
             return;
@@ -989,6 +999,7 @@ void Controller::dock(QString edge)
 }
 void Controller::saveGeometry(int x, int y, int w, int h)
 {
+    if (!m_snapshotReceived) return;
     QJsonObject geometry{{"x", x}, {"y", y}, {"width", m_expanded ? w : m_settings["geometry"].toObject()["width"].toInt(640)}, {"height", m_expanded ? h : m_settings["geometry"].toObject()["height"].toInt(490)}};
     if (m_window && m_window->screen()) geometry["screen"] = m_window->screen()->name();
     if (QGuiApplication::platformName() != "wayland") saveSetting("geometry", geometry);

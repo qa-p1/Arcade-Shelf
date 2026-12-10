@@ -457,11 +457,13 @@ void Desktop::arrange(QWindow *window, const Placement &placement)
 {
     if (!window || !placement.size.isValid()) return;
     if (!d->hyprland()) {
-        // Other desktops honour Qt's own resize; only positions need help.
-        if (placement.restore && placement.saved.isValid())
-            restoreGeometry(window, QRect(placement.saved.topLeft(), window->size()), placement.screen);
-        if (!placement.edge.isEmpty()) dock(window, placement.edge);
-        else if (!placement.restore) restoreGeometry(window, window->geometry());
+        QScreen *screen = screenFor(window, placement.screen,
+                                    placement.restore && placement.saved.isValid() ? placement.saved : window->geometry());
+        if (!screen) return;
+        const QRect usable = screen->availableGeometry();
+        const QRect target = arrangedGeometry(window->geometry(), usable, placement.size,
+                                              placement.edge, placement.restore, placement.saved);
+        restoreGeometry(window, target, screen->name());
         return;
     }
     d->placedWindow = window;

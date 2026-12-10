@@ -5,6 +5,7 @@
 #include "platform/Backdrop.h"
 #include "platform/FullscreenGuard.h"
 #include "ArcadeTrayHost.h"
+#include <QDir>
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 #include <QSet>
@@ -27,6 +28,7 @@ class Controller : public QObject {
     Q_PROPERTY(QVariantMap analysisResult READ analysisResult NOTIFY changed)
     // The platform backdrop behind the surface (Backdrop stays out of QML).
     Q_PROPERTY(bool backdropActive READ backdropActive NOTIFY changed)
+    Q_PROPERTY(bool backdropSupported READ backdropSupported CONSTANT)
     Q_PROPERTY(QString activeShelf READ activeShelf NOTIFY changed)
     Q_PROPERTY(QString activeName READ activeName NOTIFY changed)
     Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY changed)
@@ -75,6 +77,8 @@ public:
     QVariantList peers() const;
     QVariantMap preferences() const;
     bool backdropActive() const { return m_backdrop.active(); }
+    bool backdropSupported() const { return Backdrop::supported(); }
+    Q_INVOKABLE QRect settingsGeometry(int width, int height) const;
     Q_INVOKABLE void setBackdropRegion(const QRectF &region, qreal radius) { m_backdrop.setRegion(region, radius); }
     Q_INVOKABLE void setBackdropDark(bool dark) { m_backdrop.setDark(dark); }
     QVariantMap analysisResult() const { return m_analysis.toVariantMap(); }
@@ -166,7 +170,7 @@ public:
     Q_INVOKABLE void openLicences();
     Q_INVOKABLE void copyDiagnostics();
     QString channel() const;
-    QString logsPath() const { return m_root + QStringLiteral("/logs"); }
+    QString logsPath() const { return QDir::toNativeSeparators(QDir::cleanPath(m_root + QStringLiteral("/logs"))); }
     ArcadeLink::ArcadeTrayHost *trayHost() { return &m_trayHost; }
     Q_INVOKABLE void exportPortableSettings();
     Q_INVOKABLE void importPortableSettings();
@@ -228,7 +232,7 @@ private:
     QStringList m_pickTypes;
     bool m_startAtLogin = false;
     bool m_expanded = false, m_focusPanel = false, m_visible = true, m_settingsOpen = false, m_picking = false, m_pickMultiple = false, m_undoAvailable = false;
-    bool m_nativeDragHover = false;
+    bool m_nativeDragHover = false, m_snapshotReceived = false;
     int m_selectionRevision = 0;
     int m_dragRevision = -1;
     double m_progress = -1;
