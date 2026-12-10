@@ -5,7 +5,9 @@
 #include <QImageReader>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QPainter>
 #include <QRunnable>
+#include <QSvgRenderer>
 #include <QThreadPool>
 #include <QUrl>
 #include <QDateTime>
@@ -81,6 +83,23 @@ public:
             if (original.isValid() && qint64(original.width()) * original.height() <= 100000000) {
                 reader.setScaledSize(original.scaled(m_size, Qt::KeepAspectRatio));
                 m_image = reader.read();
+            }
+            if (m_image.isNull() && (info.suffix().compare(QStringLiteral("svg"), Qt::CaseInsensitive) == 0 || info.suffix().compare(QStringLiteral("svgz"), Qt::CaseInsensitive) == 0)) {
+                source.seek(0);
+                const QByteArray bytes = source.read(8 * 1024 * 1024);
+                QSvgRenderer renderer(bytes);
+                if (renderer.isValid()) {
+                    const QSize def = renderer.defaultSize();
+                    const QSize target = (def.isValid() && !def.isEmpty() ? def : m_size).scaled(m_size, Qt::KeepAspectRatio);
+                    if (target.isValid() && !target.isEmpty()) {
+                        QImage image(target, QImage::Format_ARGB32_Premultiplied);
+                        image.fill(Qt::transparent);
+                        QPainter painter(&image);
+                        painter.setRenderHint(QPainter::Antialiasing);
+                        renderer.render(&painter, QRectF(QPointF(0, 0), target));
+                        m_image = image;
+                    }
+                }
             }
             if (m_cancelled.load()) {
                 m_image = {};

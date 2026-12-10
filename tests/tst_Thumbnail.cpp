@@ -294,6 +294,23 @@ private slots:
         }
         for (auto *response : responses) delete response;
     }
+    void svgFilesProduceThumbnails()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString path = directory.filePath("badge.svg");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.write("<svg xmlns='http://www.w3.org/2000/svg' width='120' height='60'><rect width='120' height='60' fill='#e63946'/></svg>") > 0);
+        file.close();
+        ThumbnailProvider provider;
+        QImage image;
+        QString error;
+        QVERIFY(read(provider, path, {200, 200}, &image, &error));
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY(!image.isNull());
+        QCOMPARE(image.size(), QSize(200, 100));
+    }
     void fifoSourcesDoNotBlockAWorker()
     {
 #ifdef Q_OS_UNIX

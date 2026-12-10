@@ -44,7 +44,7 @@ private slots:
         QCOMPARE(mime->urls(), QList<QUrl>({QUrl::fromLocalFile(first), QUrl::fromLocalFile(second),
                                             QUrl::fromLocalFile(directory.path())}));
         QVERIFY(mime->data(QStringLiteral("text/uri-list")).contains("%23"));
-        QCOMPARE(mime->text(), QStringList({first, second, directory.path()}).join(QLatin1Char('\n')));
+        QCOMPARE(mime->text(), QStringList({QDir::toNativeSeparators(first), QDir::toNativeSeparators(second), QDir::toNativeSeparators(directory.path())}).join(QLatin1Char('\n')));
         QFile original(first);
         QVERIFY(original.open(QIODevice::ReadOnly));
         QCOMPARE(original.readAll(), QByteArray("original"));

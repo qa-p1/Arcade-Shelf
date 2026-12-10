@@ -6,8 +6,10 @@ if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
 cmake --install $Build --config Release --prefix $Stage
 if ($LASTEXITCODE -ne 0) { throw "CMake install failed" }
 if (Test-Path "$Stage/bin") { Get-ChildItem "$Stage/bin" | Move-Item -Destination $Stage; Remove-Item "$Stage/bin" }
-& "$QtPrefix/bin/windeployqt.exe" --release --qmldir "$Source/ui" --qmldir "$Source/vendor/arcade-link/design/qml/Arcade" --no-translations --no-compiler-runtime "$Stage/arcade-shelf.exe"
+# qmltooling holds the QML debugger/profiler plugins: never wanted in a release.
+& "$QtPrefix/bin/windeployqt.exe" --release --qmldir "$Source/ui" --qmldir "$Source/vendor/arcade-link/design/qml/Arcade" --no-translations --no-compiler-runtime --skip-plugin-types qmltooling "$Stage/arcade-shelf.exe"
 if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
+if (Test-Path "$Stage/qmltooling") { Remove-Item -Recurse -Force "$Stage/qmltooling" }
 # The VC++ runtime DLLs next to the app (app-local), instead of vc_redist.exe, which nothing ran.
 $CrtArch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "x64" }
 if (!$env:VCToolsRedistDir) { throw "VCToolsRedistDir is not set: run in an MSVC developer environment" }

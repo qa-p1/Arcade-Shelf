@@ -5,11 +5,24 @@
 #include <QDrag>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMimeData>
 #include <QUrl>
 #include <memory>
+
+#ifdef Q_OS_WIN
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <objbase.h>
+#include <shlobj.h>
+#endif
 
 #ifdef ARCADE_SHELF_HAVE_DBUS
 #include <QDBusConnection>
@@ -64,12 +77,17 @@ void Desktop::reveal(const QString &path)
         return;
     }
 #ifdef Q_OS_WIN
-    const QString explorer = QDir(qEnvironmentVariable("WINDIR")).filePath(QStringLiteral("explorer.exe"));
-    runProgram(this, explorer, {QStringLiteral("/select,"), QDir::toNativeSeparators(path)},
-               [this, path](bool ok, const QByteArray &) {
-                   if (!ok && !QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath())))
-                       setError(QStringLiteral("Couldn't show this in its folder. File Explorer didn't open it."));
-               });
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    const bool uninit = SUCCEEDED(com);
+    bool revealed = false;
+    const QString native = QDir::toNativeSeparators(QDir::cleanPath(path));
+    if (PIDLIST_ABSOLUTE pidl = ILCreateFromPathW(reinterpret_cast<LPCWSTR>(native.utf16()))) {
+        revealed = SUCCEEDED(SHOpenFolderAndSelectItems(pidl, 0, nullptr, 0));
+        ILFree(pidl);
+    }
+    if (uninit) CoUninitialize();
+    if (!revealed && !QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath())))
+        setError(QStringLiteral("Couldn't show this in its folder. File Explorer didn't open it."));
 #elif defined(Q_OS_MACOS)
     runProgram(this, QStringLiteral("/usr/bin/open"), {QStringLiteral("-R"), path},
                [this](bool ok, const QByteArray &) { if (!ok) setError(QStringLiteral("Couldn't show this in its folder. Finder didn't open it.")); });
@@ -148,7 +166,7 @@ QMimeData *Desktop::mimeDataForContents(const QJsonArray &contents)
     if (!text.isEmpty()) mime->setText(text.join(QLatin1Char('\n')));
     else if (!urls.isEmpty()) {
         QStringList paths;
-        for (const QUrl &url : urls) paths << (url.isLocalFile() ? url.toLocalFile() : url.toString());
+        for (const QUrl &url : urls) paths << (url.isLocalFile() ? QDir::toNativeSeparators(url.toLocalFile()) : url.toString());
         mime->setText(paths.join(QLatin1Char('\n')));
     }
     if (!html.isEmpty()) mime->setHtml(html.join(QStringLiteral("<br>")));
@@ -174,8 +192,10 @@ void Desktop::startDrag(QWindow *window, const QJsonArray &contents)
     // original file. Native Wayland/X11/OLE/Cocoa handle the actual transfer.
     *action = int(drag->exec(Qt::CopyAction, Qt::CopyAction));
     // Qt's X11 platform can return before the receiver fetches MIME data.
-    // QDrag must remain platform-owned on the heap; deleting it here would
-    // erase the selection before another process finishes reading it.
+    // On X11, QDrag must remain platform-owned on the heap; on Windows and
+    // macOS, exec() is synchronous and QDrag is not auto-deleted.
+    if (QGuiApplication::platformName() != QStringLiteral("xcb"))
+        drag->deleteLater();
 }
 
 } // namespace Shelf

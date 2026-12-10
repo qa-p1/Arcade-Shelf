@@ -40,7 +40,7 @@ QJsonObject manifest(bool enabled, QString shortcut)
     QJsonArray shortcuts;
     const QString canonical = ArcadeLink::Accelerator::normalize(shortcut);
     if (!canonical.isEmpty()) shortcuts.append(QJsonObject{{"id", "show-shelf"}, {"accelerator", canonical}});
-    return {{"schema", 1}, {"id", AppId}, {"name", "Arcade Shelf"}, {"version", Version}, {"link", QJsonObject{{"protocol", QJsonArray{1}}}}, {"executable", ArcadeLink::executablePath()}, {"launch", QJsonObject{{"background", QJsonArray{"--background"}}}}, {"shortcuts", shortcuts}, {"settings", QJsonObject{{"linkEnabled", enabled}}}, {"actions", enabled ? publicActions() : QJsonArray{}}, {"menu", trayMenu()}, {"logs", dataRoot() + "/logs"}, {"docs", QJsonObject{{"version", Version}}}, {"events", QJsonArray{QJsonObject{{"id", "item.added"}, {"title", "Something is added to Shelf"}}}}, {"install", ArcadeApp::installMethod(AppId)}};
+    return {{"schema", 1}, {"id", AppId}, {"name", "Arcade Shelf"}, {"version", Version}, {"link", QJsonObject{{"protocol", QJsonArray{1}}}}, {"executable", ArcadeLink::executablePath()}, {"launch", QJsonObject{{"background", QJsonArray{"--background"}}}}, {"shortcuts", shortcuts}, {"settings", QJsonObject{{"linkEnabled", enabled}}}, {"actions", enabled ? publicActions() : QJsonArray{}}, {"menu", trayMenu()}, {"logs", QDir::toNativeSeparators(QDir::cleanPath(dataRoot() + QStringLiteral("/logs")))}, {"docs", QJsonObject{{"version", Version}}}, {"events", QJsonArray{QJsonObject{{"id", "item.added"}, {"title", "Something is added to Shelf"}}}}, {"install", ArcadeApp::installMethod(AppId)}};
 }
 QString dataRoot()
 {
