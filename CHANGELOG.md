@@ -5,6 +5,22 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-11
+
+### Changed
+- **Tiles say each thing once.** A snippet's first line is its title and the line under it says what it is and how
+  big ("Text · 1.2 kB"), instead of repeating the same shortened text twice; the preview shows the rest of the
+  snippet, or a quote mark when the first line was all of it. Links show their site as the title and their path
+  under it ("Link · /docs/start"), or the page title a connected app sent with its site; the full address is in
+  the tooltip. Files show their type by extension ("PDF · 2.4 MB", "PNG · 340 kB") and keep their extension in view
+  when a long name is shortened.
+- **Shelf moves like a shelf.** A dropped item springs into place, a removed one fades out, and the others glide to
+  their new places when you add, remove, undo or reorder, instead of the whole grid redrawing. Tiles that didn't
+  change stay as they are, so their thumbnails no longer reload on every change. The panel's content opens in 160 ms
+  from 97 %, pressing a tile gives it a slight press, and hover fades in. Filtering, switching collections and
+  keyboard selection never animate, and Settings → Reduce motion turns all of it off. Motion follows the Arcade
+  suite's shared timings (160 ms enter, 100 ms exit, one ~200 ms spring with at most 3 % overshoot).
+
 ## [1.3.0] - 2026-12-11
 
 ### Fixed

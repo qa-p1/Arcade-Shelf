@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(ArcadeShelf VERSION 1.3.0 LANGUAGES CXX)
+project(ArcadeShelf VERSION 1.4.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -24,7 +24,7 @@ qt_add_qml_module(arcade_kit URI Arcade VERSION 1.0 QML_FILES ${ARCADE_KIT_FILES
 qt_add_resources(arcade_kit "arcade_inter" PREFIX "/qt/fonts" BASE "vendor/arcade-link/design/fonts"
   FILES vendor/arcade-link/design/fonts/InterVariable.ttf)
 target_link_libraries(arcade_kit PRIVATE Qt6::Quick)
-set(SHELF_QML_FILES ui/Main.qml ui/SettingsWindow.qml ui/DockMenu.qml ui/InstallPrompt.qml)
+set(SHELF_QML_FILES ui/Main.qml ui/SettingsWindow.qml ui/DockMenu.qml ui/InstallPrompt.qml ui/Tiles.js)
 add_library(arcade_link STATIC
   vendor/arcade-link/qt/ArcadeLink.cpp vendor/arcade-link/qt/ArcadeLink.h
   vendor/arcade-link/qt/ArcadeAccelerator.cpp vendor/arcade-link/qt/ArcadeAccelerator.h

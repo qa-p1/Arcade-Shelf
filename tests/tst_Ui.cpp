@@ -9,6 +9,7 @@
 #include <QFileInfo>
 #include <QElapsedTimer>
 #include <QImage>
+#include <QJSValue>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMimeData>
@@ -617,6 +618,122 @@ private slots:
         QVERIFY2(loaded < 15000, qPrintable(QString::number(loaded)));
         QVERIFY2(filtered < 3000, qPrintable(QString::number(filtered)));
         QVERIFY2(selected < 5000, qPrintable(QString::number(selected)));
+    }
+    QString tileText(QString function, QVariantMap item)
+    {
+        QString result;
+        if (!QMetaObject::invokeMethod(m_window, function.toUtf8().constData(), Q_RETURN_ARG(QString, result), Q_ARG(QVariant, item)))
+            return QStringLiteral("<invoke failed>");
+        return result;
+    }
+    // A tile names its item once: the first line, the site or the file name
+    // as the title, and what kind of thing it is and how big under it.
+    void tilesNameTheirItemOnceAndSayWhatItIs()
+    {
+        m_controller->acceptDrop({}, "A place to keep things while working.\n\nDrop anything here.", "");
+        QTRY_COMPARE(m_controller->count(), 1);
+        m_controller->acceptDrop({}, "https://www.example.com/docs/start", "");
+        QTRY_COMPARE(m_controller->count(), 2);
+        m_controller->show();
+        settle();
+        QString textId, linkId;
+        for (const auto &v : m_controller->items()) {
+            const auto o = v.toMap();
+            if (o["type"].toString() == "text/plain") textId = o["id"].toString();
+            if (o["type"].toString() == "text/url") linkId = o["id"].toString();
+        }
+        QVERIFY(!textId.isEmpty());
+        QVERIFY(!linkId.isEmpty());
+        QQuickItem *title = nullptr;
+        QTRY_VERIFY((title = find("tileTitle-" + textId)));
+        auto *subtitle = find("tileSubtitle-" + textId);
+        QVERIFY(subtitle);
+        QCOMPARE(title->property("text").toString(), QString("A place to keep things while working."));
+        QCOMPARE(subtitle->property("text").toString(), QString("Text · 58 B"));
+        QCOMPARE(find("previewText-" + textId)->property("text").toString(), QString("Drop anything here."));
+        QCOMPARE(find("tileTitle-" + linkId)->property("text").toString(), QString("example.com"));
+        QCOMPARE(find("tileSubtitle-" + linkId)->property("text").toString(), QString("Link · /docs/start"));
+
+        QCOMPARE(tileText("subtitleFor", {{"type", "file/image"}, {"name", "shot.png"}, {"size", 340000}}), QString("PNG · 340 kB"));
+        QCOMPARE(tileText("subtitleFor", {{"type", "file/pdf"}, {"name", "report"}, {"size", 2400000}}), QString("PDF · 2.4 MB"));
+        QCOMPARE(tileText("subtitleFor", {{"type", "folder/reference"}, {"name", "src"}}), QString("Folder"));
+        QCOMPARE(tileText("titleFor", {{"type", "text/url"}, {"name", "Arcade Shelf"}, {"text", "https://github.com/qa-p1"}}), QString("Arcade Shelf"));
+        QCOMPARE(tileText("subtitleFor", {{"type", "text/url"}, {"name", "Arcade Shelf"}, {"text", "https://github.com/qa-p1"}}), QString("Link · github.com"));
+        QCOMPARE(tileText("titleFor", {{"type", "text/plain"}, {"name", ""}, {"text", "\n  Hello  \nworld"}}), QString("Hello"));
+    }
+    // The grid follows the collection with small edits: a drop, a removal or
+    // a move keeps every other tile (and its thumbnail) where it is, so only
+    // the tiles that changed animate. With reduced motion the result is the same.
+    void tilesFollowEditsWithoutRebuildingTheGrid()
+    {
+        const QString a = writeFile("alpha.txt"), b = writeFile("beta.txt"), c = writeFile("gamma.txt");
+        m_controller->acceptDrop(QVariantList{QUrl::fromLocalFile(a), QUrl::fromLocalFile(b)}, "", "");
+        QTRY_COMPARE(m_controller->count(), 2);
+        m_controller->show();
+        settle();
+        const auto ids = [this] {
+            QStringList result;
+            for (const auto &v : m_controller->items()) result << v.toMap()["id"].toString();
+            return result;
+        };
+        const auto shown = [this] {
+            QStringList result;
+            auto *model = m_window->findChild<QObject *>("tileModel");
+            if (!model) return result;
+            const int n = model->property("count").toInt();
+            for (int i = 0; i < n; i++) {
+                QJSValue row;
+                QMetaObject::invokeMethod(model, "get", Q_RETURN_ARG(QJSValue, row), Q_ARG(int, i));
+                result << row.property("key").toString();
+            }
+            return result;
+        };
+        QTRY_COMPARE(shown(), ids());
+        const QStringList before = ids();
+        QPointer<QQuickItem> first = find("tile-" + before[0]);
+        QPointer<QQuickItem> second = find("tile-" + before[1]);
+        QVERIFY(first);
+        QVERIFY(second);
+        m_controller->acceptDrop(QVariantList{QUrl::fromLocalFile(c)}, "", "");
+        QTRY_COMPARE(m_controller->count(), 3);
+        QTRY_COMPARE(shown(), ids());
+        QVERIFY2(first && second, "Adding an item rebuilt the tiles that were already there");
+        const QString moved = ids()[2];
+        m_controller->reorderItem(moved, ids()[0]);
+        QTRY_COMPARE(ids()[0], moved);
+        QTRY_COMPARE(shown(), ids());
+        QVERIFY2(first && second, "Moving an item rebuilt the other tiles");
+        m_controller->select(before[0], false, false);
+        m_controller->removeSelected();
+        QTRY_COMPARE(m_controller->count(), 2);
+        QTRY_COMPARE(shown(), ids());
+        QVERIFY(second);
+        // Every tile ends fully shown once the motion settles.
+        QTest::qWait(400);
+        for (const auto &id : ids()) {
+            auto *tile = find("tile-" + id);
+            QVERIFY(tile);
+            QCOMPARE(tile->opacity(), 1.0);
+            QCOMPARE(tile->scale(), 1.0);
+        }
+        // A filter starts the grid over, without motion.
+        m_controller->setFilter("gamma");
+        QTRY_COMPARE(shown(), ids());
+        QCOMPARE(shown().size(), 1);
+        m_controller->setFilter("");
+        QTRY_COMPARE(shown(), ids());
+        // Reduced motion: the same edits, no transitions.
+        m_controller->setReducedMotion(true);
+        QTRY_VERIFY(m_controller->reducedMotion());
+        m_controller->acceptDrop(QVariantList{QUrl::fromLocalFile(a)}, "", "");
+        QTRY_COMPARE(m_controller->count(), 3);
+        QTRY_COMPARE(shown(), ids());
+        auto *added = find("tile-" + ids().last());
+        QVERIFY(added);
+        QCOMPARE(added->opacity(), 1.0);
+        // Closing the panel releases the tiles.
+        m_controller->collapse();
+        QTRY_COMPARE(shown().size(), 0);
     }
     void untrustedMarkupStaysLiteralWithoutImageRequests()
     {
