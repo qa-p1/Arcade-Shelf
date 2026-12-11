@@ -457,6 +457,7 @@ void Desktop::arrange(QWindow *window, const Placement &placement)
 {
     if (!window || !placement.size.isValid()) return;
     if (!d->hyprland()) {
+        if (placement.restore && !placement.saved.isValid() && placement.edge.isEmpty()) return;
         QScreen *screen = screenFor(window, placement.screen,
                                     placement.restore && placement.saved.isValid() ? placement.saved : window->geometry());
         if (!screen) return;

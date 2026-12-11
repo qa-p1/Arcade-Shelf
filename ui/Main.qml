@@ -139,8 +139,8 @@ Window {
         if (!restoring && !resizing) shelf.saveGeometry(x, y, panelWidth, panelHeight);
     }
 
-    onXChanged: geometryTimer.restart()
-    onYChanged: geometryTimer.restart()
+    onXChanged: if (!restoring && visible) geometryTimer.restart()
+    onYChanged: if (!restoring && visible) geometryTimer.restart()
     onWidthChanged: if (!restoring && shelf.expanded) { panelWidth = width; geometryTimer.restart(); }
     onHeightChanged: if (!restoring && shelf.expanded) { panelHeight = height; geometryTimer.restart(); }
     onClosing: function(close) { close.accepted = false; window.shelf.collapse(); }
