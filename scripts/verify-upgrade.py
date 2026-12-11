@@ -185,7 +185,10 @@ def main():
             return result.stdout
 
         def status():
-            return json.loads(run(installed, "--status", timeout=30))
+            result = subprocess.run([str(installed), "--status"], env=env, capture_output=True, text=True, timeout=30)
+            assert result.returncode in (0, 3), (
+                f"{installed.name} --status exited {result.returncode}: {result.stderr[-2000:]}")
+            return json.loads(result.stdout)
 
         def wait(probe, what, seconds=30):
             end = time.monotonic() + seconds

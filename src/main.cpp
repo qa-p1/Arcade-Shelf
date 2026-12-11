@@ -368,7 +368,7 @@ int main(int argc, char **argv)
             const QString action = parser.isSet("settings") ? "internal.settings" : parser.isSet("toggle") ? "internal.toggle"
                                                                                                            : "internal.add";
             QJsonArray inputs;
-            if (parser.isSet("add")) inputs << ArcadeLink::fileContent(QFileInfo(parser.value("add")).absoluteFilePath());
+            if (parser.isSet("add")) inputs << ArcadeLink::fileContent(QDir::toNativeSeparators(QFileInfo(parser.value("add")).absoluteFilePath()));
             client->call("invoke", {{"action", action}, {"inputs", inputs}}, &error, 5000);
         } else client->call("app.activate", {}, &error, 1000);
         if (error.isError()) {
@@ -378,7 +378,10 @@ int main(int argc, char **argv)
         return 0;
     }
     if (headless) {
-        if (parser.isSet("status")) QTextStream(stdout) << QJsonDocument(QJsonObject{{"running", false}, {"version", Shelf::Version}}).toJson(QJsonDocument::Compact) << '\n';
+        if (parser.isSet("status")) {
+            QTextStream(stdout) << QJsonDocument(QJsonObject{{"running", false}, {"version", Shelf::Version}}).toJson(QJsonDocument::Compact) << '\n';
+            return 3;
+        }
         return 0;
     }
     if (residentProbe) {

@@ -5,6 +5,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-11
+
+### Fixed
+- **Windows native path separators in "Copy path" and `--add` (`SHELF-007`).** `Controller::copy("paths")`, `Controller::acceptDrop()`, and CLI `--add` now normalize local file paths with `QDir::toNativeSeparators`, so copied paths on Windows use backslashes instead of forward slashes.
+- **Settings window never covered by Always-on-top panel (`N11`).** While the Settings window is open, the Shelf panel temporarily drops `Qt::WindowStaysOnTopHint` and restores it when Settings closes; Settings also raises and activates itself on open so all controls remain accessible.
+- **Standard `--status` exit code when not running (`N8`).** `arcade-shelf --status` now exits `3` (LSB "not running") when no resident Shelf instance is running, matching the rest of the Arcade fleet.
+
 ## [1.2.1] - 2026-12-11
 
 ### Fixed

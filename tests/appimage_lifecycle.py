@@ -71,14 +71,14 @@ class AppImageLifecycleTests(unittest.TestCase):
                 payload.parent.mkdir(parents=True)
                 shutil.copy2(SOURCE, payload)
 
-            def run(executable, *args, image: Path | None = None):
+            def run(executable, *args, image: Path | None = None, expected: int = 0):
                 command_env = dict(env)
                 if image is not None and not REAL_IMAGE:
                     command_env.update(APPIMAGE=str(image), APPDIR=str(appdir))
                     executable = payload
                 result = subprocess.run([str(executable), *args], env=command_env, cwd=root,
                                         capture_output=True, text=True, encoding="utf-8", timeout=180)
-                self.assertEqual(result.returncode, 0, f"{args}: {result.stdout}\n{result.stderr}")
+                self.assertEqual(result.returncode, expected, f"{args}: {result.stdout}\n{result.stderr}")
                 return result.stdout
 
             def copy_download():
@@ -181,7 +181,7 @@ class AppImageLifecycleTests(unittest.TestCase):
 
             # With --no-launch omitted, the wrapper re-execs the installed copy.
             # --status exits headlessly, so this tests re-exec without a resident.
-            output = run(installed, "--install", "--silent", "--status", image=installed)
+            output = run(installed, "--install", "--silent", "--status", image=installed, expected=3)
             decoder = json.JSONDecoder()
             relaunched_receipt, end = decoder.raw_decode(output.lstrip())
             relaunched_status = json.loads(output.lstrip()[end:])

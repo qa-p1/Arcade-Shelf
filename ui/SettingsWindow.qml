@@ -27,6 +27,8 @@ Window {
         root.x = area.x;
         root.y = area.y;
         root.visible = true;
+        root.raise();
+        root.requestActivate();
     }
 
     readonly property var pages: [

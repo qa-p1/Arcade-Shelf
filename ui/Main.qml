@@ -18,7 +18,7 @@ Window {
     // On Wayland the compositor decides focus (Hyprland focuses on click or
     // hover). The flag would only make Qt drop that keyboard focus, leaving a
     // clicked-open tab deaf to Escape, so it applies to other platforms only.
-    flags: Qt.Window | Qt.FramelessWindowHint | (shelf.alwaysOnTop ? Qt.WindowStaysOnTopHint : 0) | (!shelf.focusPanel && Qt.platform.pluginName !== "wayland" ? Qt.WindowDoesNotAcceptFocus : 0)
+    flags: Qt.Window | Qt.FramelessWindowHint | ((shelf.alwaysOnTop && !shelf.settingsOpen) ? Qt.WindowStaysOnTopHint : 0) | (!shelf.focusPanel && Qt.platform.pluginName !== "wayland" ? Qt.WindowDoesNotAcceptFocus : 0)
     minimumWidth: shelf.expanded ? 440 : dockEdge.length ? (verticalDock ? tabThickness : tabLength) : 216
     minimumHeight: shelf.expanded ? 350 : dockEdge.length ? (verticalDock ? tabLength : tabThickness) : 76
     // The capsule and tab have one fixed size. Saying so lets tiling

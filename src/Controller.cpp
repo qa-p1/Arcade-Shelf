@@ -76,7 +76,7 @@ Controller::Controller(QString root, bool background, QObject *parent)
         if (first) m_trayHost.start(linkEnabled());
         else m_trayHost.setLinkEnabled(linkEnabled());
         if (first) applyWindowPreferences();
-        else if (previousAlwaysOnTop != alwaysOnTop() && m_window) m_desktop.setAlwaysOnTop(m_window, alwaysOnTop());
+        else if (previousAlwaysOnTop != alwaysOnTop() && m_window) m_desktop.setAlwaysOnTop(m_window, alwaysOnTop() && !m_settingsOpen);
         emit changed();
     });
     connect(m_service, &Service::settingsSaved, this, [this](QJsonObject changes) {
@@ -199,7 +199,7 @@ void Controller::attachWindow(QWindow *window)
     updateFullscreenPolicy();
     if (!window) return;
     window->installEventFilter(this);
-    m_desktop.setAlwaysOnTop(window, alwaysOnTop());
+    m_desktop.setAlwaysOnTop(window, alwaysOnTop() && !m_settingsOpen);
     if (!m_settings.isEmpty()) applyWindowPreferences();
 }
 QRect Controller::settingsGeometry(int width, int height) const
@@ -217,7 +217,7 @@ void Controller::applyWindowPreferences()
     const auto g = m_settings["geometry"].toObject();
     m_window->setProperty("panelWidth", qBound(440, g["width"].toInt(640), 2000));
     m_window->setProperty("panelHeight", qBound(350, g["height"].toInt(490), 1600));
-    m_desktop.setAlwaysOnTop(m_window, alwaysOnTop());
+    m_desktop.setAlwaysOnTop(m_window, alwaysOnTop() && !m_settingsOpen);
     m_backdrop.setEnabled(backdropEnabled());
     alignWindow(true);
 }
@@ -437,12 +437,15 @@ void Controller::setExpanded(bool value)
     if (value) show();
     else collapse();
 }
-// Settings is its own window: opening or closing it leaves the panel alone.
+// Settings is its own window: opening or closing it leaves the panel alone,
+// except dropping the panel's always-on-top flag while Settings is open so the
+// panel never covers its own Settings window.
 void Controller::setSettingsOpen(bool value)
 {
     if (m_settingsOpen == value) return;
     m_settingsOpen = value;
     if (value) refreshStartAtLogin();
+    if (m_window) m_desktop.setAlwaysOnTop(m_window, alwaysOnTop() && !m_settingsOpen);
     emit changed();
 }
 void Controller::setLinkEnabled(bool value)
@@ -453,7 +456,7 @@ void Controller::setLinkEnabled(bool value)
 void Controller::setAlwaysOnTop(bool value)
 {
     saveSetting("alwaysOnTop", value);
-    if (m_window) m_desktop.setAlwaysOnTop(m_window, value);
+    if (m_window) m_desktop.setAlwaysOnTop(m_window, value && !m_settingsOpen);
 }
 void Controller::setReducedMotion(bool value) { saveSetting("reducedMotion", value); }
 void Controller::setBackdropEnabled(bool value)
@@ -552,7 +555,7 @@ void Controller::acceptDrop(QVariant urls, QString text, QString html)
         while (v.metaType() == QMetaType::fromType<QVariant>()) v = v.value<QVariant>();
         if (v.metaType() == QMetaType::fromType<QJSValue>()) v = v.value<QJSValue>().toVariant();
         const QUrl url(v.toUrl());
-        if (url.isLocalFile()) inputs << ArcadeLink::fileContent(url.toLocalFile());
+        if (url.isLocalFile()) inputs << ArcadeLink::fileContent(QDir::toNativeSeparators(url.toLocalFile()));
         else if (url.isValid() && (url.scheme() == "https" || url.scheme() == "http")) inputs << ArcadeLink::textContent("text/url", url.toString());
     }
     if (inputs.isEmpty() && !text.isEmpty()) {
@@ -750,7 +753,7 @@ void Controller::copySelected(QString mode)
                     }
                 }
                 if (mode == "paths") {
-                    for (auto url : urls) text << url.toLocalFile();
+                    for (auto url : urls) text << QDir::toNativeSeparators(url.toLocalFile());
                 } else if (mode == "content" && !urls.isEmpty()) mime->setUrls(urls);
                 if (!text.isEmpty()) mime->setText(text.join('\n'));
                 if (!html.isEmpty() && mode != "paths") mime->setHtml(html);
