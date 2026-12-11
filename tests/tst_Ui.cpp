@@ -725,10 +725,14 @@ private slots:
         // Reduced motion: the same edits, no transitions.
         m_controller->setReducedMotion(true);
         QTRY_VERIFY(m_controller->reducedMotion());
-        m_controller->acceptDrop(QVariantList{QUrl::fromLocalFile(a)}, "", "");
+        const QString d = writeFile("delta.txt");
+        m_controller->acceptDrop(QVariantList{QUrl::fromLocalFile(d)}, "", "");
         QTRY_COMPARE(m_controller->count(), 3);
         QTRY_COMPARE(shown(), ids());
-        auto *added = find("tile-" + ids().last());
+        QString addedId;
+        for (const auto &v : m_controller->items())
+            if (v.toMap()["name"].toString() == "delta.txt") addedId = v.toMap()["id"].toString();
+        auto *added = find("tile-" + addedId);
         QVERIFY(added);
         QCOMPARE(added->opacity(), 1.0);
         // Closing the panel releases the tiles.
