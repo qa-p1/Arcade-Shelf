@@ -74,7 +74,12 @@ private:
     {
         QVERIFY(QTest::qWaitForWindowExposed(m_window));
         QSignalSpy frames(m_window, &QQuickWindow::frameSwapped);
-        m_window->requestUpdate();
+        // update(), not requestUpdate(): Qt's software render loop presents
+        // (and emits frameSwapped) only for a frame something asked for. A
+        // bare requestUpdate on an idle scene renders without presenting, so
+        // the wait depended on some other change landing within 2 s (macOS
+        // CI found the panel idle once collapsed tiles stopped churning).
+        m_window->update();
         QTRY_VERIFY_WITH_TIMEOUT(!frames.isEmpty(), 2000);
     }
     void clickItem(int index, Qt::KeyboardModifiers modifiers = {})

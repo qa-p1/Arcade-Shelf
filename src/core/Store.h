@@ -3,6 +3,7 @@
 #include <QString>
 
 #include "ArcadeLink.h"
+#include "core/Rank.h"
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QSqlDatabase>
@@ -62,6 +63,20 @@ public:
     bool cleanup();
     qint64 ownedBytes();
 
+    // What Shelf learns from use (Link 1.4 ranking), kept on this machine only: never exported, synced or shared.
+    // An alias is the user's own word for an item ({itemId: alias}); typing it finds that item first.
+    QJsonObject aliases();
+    // Sets (or, empty, clears) an item's alias. False for an unknown item or an alias that isn't one short line.
+    // An alias moves: giving it to a second item takes it from the first.
+    bool setAlias(const QString &id, const QString &alias);
+    Rank::Frecency frecency();
+    // One more use of an item now (opened, copied, dragged out or picked from a search). False for an unknown item.
+    bool recordUse(const QString &id, qint64 nowSecs);
+    // Forgets every alias and use (Settings > Privacy).
+    bool clearLearned();
+    // Every item of every collection with its collection's name, for searches across collections.
+    QJsonArray allItems();
+
 private:
     QString m_root;
     QString m_connection;
@@ -74,6 +89,7 @@ private:
     quint64 m_objectsDevice = 0, m_objectsInode = 0;
     bool m_boundariesRecorded = false;
     bool exec(const QString &sql);
+    void pruneLearned();
     bool hasShelf(const QString &id);
     bool removeOwnedPath(const QString &path);
     bool privateOwnedDirectory(const QString &path);
