@@ -24,7 +24,7 @@ qt_add_qml_module(arcade_kit URI Arcade VERSION 1.0 QML_FILES ${ARCADE_KIT_FILES
 qt_add_resources(arcade_kit "arcade_inter" PREFIX "/qt/fonts" BASE "vendor/arcade-link/design/fonts"
   FILES vendor/arcade-link/design/fonts/InterVariable.ttf)
 target_link_libraries(arcade_kit PRIVATE Qt6::Quick)
-set(SHELF_QML_FILES ui/Main.qml ui/SettingsWindow.qml ui/DockMenu.qml ui/InstallPrompt.qml ui/Tiles.js)
+set(SHELF_QML_FILES ui/Main.qml ui/SettingsWindow.qml ui/DockMenu.qml ui/InstallPrompt.qml)
 add_library(arcade_link STATIC
   vendor/arcade-link/qt/ArcadeLink.cpp vendor/arcade-link/qt/ArcadeLink.h
   vendor/arcade-link/qt/ArcadeAccelerator.cpp vendor/arcade-link/qt/ArcadeAccelerator.h
@@ -81,7 +81,7 @@ qt_add_executable(arcade-shelf src/main.cpp src/Controller.cpp src/Controller.h 
 target_link_libraries(arcade-shelf PRIVATE shelf_services shelf_desktop arcade_kitplugin Qt6::Widgets Qt6::Quick Qt6::QuickControls2 Qt6::Svg)
 # The kit's launcher icon (window icon, install icons) and Shelf's monochrome
 # glyph (tray), both vendored from Link by scripts/vendor-link.py.
-set(SHELF_RESOURCES packaging/linux/dev.arcade.Shelf-symbolic.svg packaging/linux/dev.arcade.Shelf.svg)
+set(SHELF_RESOURCES ui/Tiles.js packaging/linux/dev.arcade.Shelf-symbolic.svg packaging/linux/dev.arcade.Shelf.svg)
 set_source_files_properties(packaging/linux/dev.arcade.Shelf-symbolic.svg PROPERTIES QT_RESOURCE_ALIAS assets/glyph.svg)
 set_source_files_properties(packaging/linux/dev.arcade.Shelf.svg PROPERTIES QT_RESOURCE_ALIAS assets/icon.svg)
 qt_add_qml_module(arcade-shelf URI ArcadeShelf VERSION 1.0
