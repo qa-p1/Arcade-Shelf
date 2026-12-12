@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 import QtQuick.Templates as T
 import Arcade
+import "Tiles.js" as Tiles
 
 // Shelf's one frameless window, in three modes: the capsule (216×76), a tab
 // docked on a screen edge (30×92) and the expanded panel (Template B). Settings
@@ -83,15 +84,68 @@ Window {
         if (type.indexOf("file/audio") === 0) return "audio";
         return "file";
     }
-    function subtitleFor(item: var): string {
-        if (item.available === false) return "Original unavailable";
-        if (item.type === "folder/reference") return "Folder";
-        // One line only: a snippet's full text belongs to the preview above.
-        const firstLine = (item.text || "").split("\n").map(line => line.trim()).find(line => line.length) || "";
-        if (item.type === "text/url") return firstLine || "Link";
-        if (item.type.indexOf("text/") === 0) return firstLine || "Text";
-        return item.type.replace("file/", "") + " · " + Format.formatSize(Number(item.size || 0));
+    // A tile names its item once: a snippet's first line, a link's site or
+    // page title, a file's name; the line under it says what kind of thing it
+    // is and how big (ui/Tiles.js), never the same text again.
+    function titleFor(item: var): string {
+        return Tiles.title(item);
     }
+    function subtitleFor(item: var): string {
+        return Tiles.subtitle(item, Format.formatSize);
+    }
+
+    // Motion spec v2, shared by the Arcade apps: content enters in 160 ms
+    // from 97 % with the ease-out curve, leaves in a 100 ms fade, and drops,
+    // removals and reorders settle with one spring of about 200 ms that
+    // overshoots by 3 % (Easing.OutBack at 0.9). Reduced motion turns it off.
+    readonly property bool motion: !Theme.reducedMotion
+    readonly property int enterDuration: motion ? 160 : 0
+    readonly property int exitDuration: motion ? 100 : 0
+    readonly property int springDuration: motion ? 220 : 0
+    readonly property var enterCurve: [0.23, 1, 0.32, 1, 1, 1]
+
+    // The grid's model: one key per item, kept in step with the controller's
+    // list by small edits, so a drop, a removal or a move animates just the
+    // tiles it touches. A new collection, a filter or a large change starts
+    // the model over without motion (keyboard and typing never animate).
+    property var tileData: ({})
+    property var tileKeys: []
+    property string tileContext: ""
+    property bool tileMotion: false
+    function syncTiles() {
+        const rows = shelf.expanded ? shelf.items : [];
+        const keys = [];
+        const data = {};
+        for (let i = 0; i < rows.length; i++) {
+            keys.push(rows[i].id);
+            data[rows[i].id] = rows[i];
+        }
+        const context = shelf.activeShelf + "\n" + shelf.filter + "\n" + shelf.picking + "\n" + shelf.expanded;
+        const plan = motion && context === tileContext && keys.length <= 2000 && tileKeys.length <= 2000
+            ? Tiles.planSync(tileKeys, keys) : null;
+        // A tile on its way out keeps showing what it was.
+        if (plan) for (let i = 0; i < tileKeys.length; i++)
+            if (data[tileKeys[i]] === undefined && tileData[tileKeys[i]] !== undefined) data[tileKeys[i]] = tileData[tileKeys[i]];
+        tileContext = context;
+        tileData = data;
+        if (plan) {
+            tileMotion = true;
+            for (let i = 0; i < plan.length; i++) {
+                const step = plan[i];
+                if (step.op === "remove") tileModel.remove(step.index, 1);
+                else if (step.op === "insert") tileModel.insert(step.index, { key: step.key });
+                else tileModel.move(step.from, step.to, 1);
+            }
+        } else {
+            tileMotion = false;
+            tileModel.clear();
+            if (keys.length) tileModel.append(keys.map(key => ({ key: key })));
+            grid.forceLayout();
+            tileMotion = true;
+        }
+        tileKeys = keys;
+    }
+    ListModel { id: tileModel; objectName: "tileModel" }
     function countLabel(n: int): string {
         return Format.formatCount(n) + (n === 1 ? " item" : " items");
     }
@@ -155,6 +209,7 @@ Window {
         if (geometry.y !== undefined) y = Number(geometry.y);
         restoring = false;
         shelf.setBackdropDark(dark);
+        syncTiles();
     }
     // Menus and dialogs are built the first time they open (they are most of
     // the window's objects), then kept, so idle memory stays at 0.3's level.
@@ -172,8 +227,12 @@ Window {
                 window.requestActivate(); interaction.forceActiveFocus();
             }
             window.cursorIndex = Math.min(window.cursorIndex, window.shelf.items.length - 1);
+            // Opening, closing, switching collection or picking: start over.
+            if (window.tileContext !== window.shelf.activeShelf + "\n" + window.shelf.filter + "\n" + window.shelf.picking + "\n" + window.shelf.expanded)
+                window.syncTiles();
             if (window.shelf.analysisResult && Object.keys(window.shelf.analysisResult).length > 0) { const d = analysisDialogLoader.get() as Dialog; if (!d.visible) d.open(); }
         }
+        function onItemsChanged() { window.syncTiles(); }
         function onPulse() { window.pulsing = true; pulseTimer.restart(); }
         function onNewCollectionRequested() {
             Qt.callLater(function() { window.editCollection("", "", "new"); });
@@ -376,8 +435,12 @@ Window {
                 id: expanded
                 anchors.fill: parent
                 visible: window.shelf.expanded
+                // The panel's content enters in 160 ms from 97 % (the window
+                // itself is shown at once and takes keys straight away).
                 opacity: visible ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: Theme.durationBase } }
+                scale: visible ? 1 : 0.97
+                Behavior on opacity { NumberAnimation { duration: window.enterDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: window.enterCurve } }
+                Behavior on scale { NumberAnimation { duration: window.enterDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: window.enterCurve } }
 
                 // Header: collection switcher, count, filter, then actions.
                 Item {
@@ -474,31 +537,70 @@ Window {
                     width: Math.max(0, parent.width - Theme.space16)
                     height: Math.max(0, parent.height - y - footer.height)
                     clip: true
-                    model: window.shelf.expanded ? window.shelf.items : []
+                    model: tileModel
                     cellWidth: width / columns
                     cellHeight: 152
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: ScrollBar {}
+                    // A dropped tile springs in from 97 %, a removed one fades
+                    // out, and the rest glide to their new places.
+                    add: Transition {
+                        enabled: window.tileMotion && window.motion
+                        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: window.enterDuration; easing.type: Easing.BezierSpline; easing.bezierCurve: window.enterCurve }
+                        NumberAnimation { property: "scale"; from: 0.97; to: 1; duration: window.springDuration; easing.type: Easing.OutBack; easing.overshoot: 0.9 }
+                    }
+                    remove: Transition {
+                        enabled: window.tileMotion && window.motion
+                        NumberAnimation { property: "opacity"; to: 0; duration: window.exitDuration; easing.type: Easing.OutCubic }
+                        NumberAnimation { property: "scale"; to: 0.97; duration: window.exitDuration; easing.type: Easing.OutCubic }
+                    }
+                    move: Transition {
+                        enabled: window.tileMotion && window.motion
+                        NumberAnimation { properties: "x,y"; duration: window.springDuration; easing.type: Easing.OutBack; easing.overshoot: 0.9 }
+                        NumberAnimation { properties: "opacity,scale"; to: 1; duration: window.exitDuration }
+                    }
+                    displaced: Transition {
+                        enabled: window.tileMotion && window.motion
+                        NumberAnimation { properties: "x,y"; duration: window.springDuration; easing.type: Easing.OutBack; easing.overshoot: 0.9 }
+                        // A tile displaced mid-entrance still ends fully shown.
+                        NumberAnimation { properties: "opacity,scale"; to: 1; duration: window.exitDuration }
+                    }
                     delegate: Item {
                         id: tile
-                        required property var modelData
+                        required property string key
                         required property int index
-                        objectName: "tile-" + modelData.id
+                        readonly property var entry: window.tileData[key] || ({ id: key, type: "", name: "" })
+                        objectName: "tile-" + key
                         width: grid.cellWidth; height: grid.cellHeight
-                        readonly property bool chosen: { const revision = window.shelf.selectionRevision; return window.shelf.selected(modelData.id); }
-                        readonly property bool missing: modelData.available === false
-                        readonly property bool isText: modelData.type === "text/plain" || modelData.type === "text/rich"
+                        readonly property bool chosen: { const revision = window.shelf.selectionRevision; return window.shelf.selected(key); }
+                        readonly property bool missing: entry.available === false
+                        readonly property bool isText: entry.type === "text/plain" || entry.type === "text/rich"
+                        readonly property string bodyText: Tiles.previewText(entry, nameLabel.truncated)
                         Accessible.role: Accessible.ListItem
-                        Accessible.name: modelData.name + ", " + window.subtitleFor(modelData)
+                        Accessible.name: window.titleFor(entry) + ", " + window.subtitleFor(entry)
                         Accessible.selected: chosen
-                        Accessible.onPressAction: window.shelf.select(modelData.id, false, false)
+                        Accessible.onPressAction: window.shelf.select(key, false, false)
                         Rectangle {
+                            id: card
                             x: Theme.space4; y: Theme.space4
                             width: parent.width - Theme.space8; height: parent.height - Theme.space8
                             radius: Theme.radiusMd
-                            color: tile.chosen ? Theme.accentSoft : tileMouse.containsMouse ? Theme.hover : Theme.sunken
+                            // Selection shows at once (keyboard moves never animate);
+                            // hover fades in over it.
+                            color: tile.chosen ? Theme.accentSoft : Theme.sunken
                             border.width: tile.chosen ? 2 : 0
                             border.color: Theme.accent
+                            // Press feedback: 97 % while the pointer holds the tile.
+                            scale: tileMouse.pressed && !tileMouse.startedDrag && window.motion ? 0.97 : 1
+                            Behavior on scale { NumberAnimation { duration: window.motion ? 120 : 0; easing.type: Easing.OutCubic } }
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: parent.radius
+                                color: Theme.hover
+                                opacity: !tile.chosen && tileMouse.containsMouse ? 1 : 0
+                                visible: opacity > 0
+                                Behavior on opacity { NumberAnimation { duration: window.motion ? 80 : 0 } }
+                            }
                             Item {
                                 id: preview
                                 x: Theme.space8; y: Theme.space8
@@ -507,7 +609,7 @@ Window {
                                 Image {
                                     id: thumbnail
                                     anchors.fill: parent
-                                    source: window.shelf.expanded && !tile.missing && tile.modelData.thumbnail ? tile.modelData.thumbnail : ""
+                                    source: window.shelf.expanded && !tile.missing && tile.entry.thumbnail ? tile.entry.thumbnail : ""
                                     asynchronous: true
                                     cache: true
                                     fillMode: Image.PreserveAspectCrop
@@ -515,42 +617,51 @@ Window {
                                     visible: status === Image.Ready
                                 }
                                 Icon {
-                                    visible: thumbnail.status !== Image.Ready && !tile.isText && tile.modelData.type !== "text/url"
+                                    visible: thumbnail.status !== Image.Ready && !tile.isText && tile.entry.type !== "text/url"
                                     anchors.centerIn: parent; size: 32
-                                    name: window.iconFor(tile.modelData.type)
+                                    name: window.iconFor(tile.entry.type)
                                     color: tile.missing ? Theme.faint : Theme.muted
                                 }
+                                // A one-line snippet is all title: the preview holds a quote mark.
+                                Text {
+                                    visible: tile.isText && !tile.bodyText.length
+                                    anchors.centerIn: parent
+                                    text: "\u201c"
+                                    font.family: Theme.fontSans; font.pixelSize: 44; font.weight: Font.DemiBold
+                                    color: Theme.faint
+                                }
                                 Label {
-                                    objectName: "previewText-" + tile.modelData.id
-                                    visible: tile.isText
+                                    objectName: "previewText-" + tile.key
+                                    visible: tile.isText && tile.bodyText.length > 0
                                     anchors.fill: parent; anchors.margins: Theme.space4
-                                    text: tile.modelData.text || "Text"
+                                    text: tile.bodyText
                                     textFormat: Text.PlainText
                                     kind: "caption"; color: Theme.muted
                                     wrapMode: Text.Wrap; maximumLineCount: 4; elide: Text.ElideRight
                                 }
-                                Column {
-                                    visible: tile.modelData.type === "text/url"
-                                    anchors.centerIn: parent; spacing: Theme.space4; width: parent.width - Theme.space12
-                                    Icon { name: "link"; color: Theme.accentInk; size: 24; anchors.horizontalCenter: parent.horizontalCenter }
-                                    Label {
-                                        width: parent.width
-                                        text: (tile.modelData.text || "").replace(/^https?:\/\//, "").split("/")[0]
-                                        kind: "caption"; color: Theme.muted
-                                        elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
-                                    }
+                                // A link's site and path are its title and subtitle; the
+                                // preview holds only its mark, the full address its tooltip.
+                                Icon {
+                                    visible: tile.entry.type === "text/url"
+                                    anchors.centerIn: parent
+                                    name: "link"; color: Theme.accentInk; size: 28
                                 }
                             }
                             Label {
                                 id: nameLabel
+                                objectName: "tileTitle-" + tile.key
                                 x: Theme.space10; y: 98; width: parent.width - Theme.space20
-                                text: tile.modelData.name
+                                text: window.titleFor(tile.entry)
+                                textFormat: Text.PlainText
                                 kind: "body"; medium: true
-                                elide: Text.ElideMiddle; maximumLineCount: 1
+                                // A file keeps its extension in view; words end in an ellipsis.
+                                elide: tile.isText || tile.entry.type === "text/url" ? Text.ElideRight : Text.ElideMiddle
+                                maximumLineCount: 1
                             }
                             Label {
                                 x: Theme.space10; y: 118; width: parent.width - Theme.space20
-                                text: window.subtitleFor(tile.modelData)
+                                objectName: "tileSubtitle-" + tile.key
+                                text: window.subtitleFor(tile.entry)
                                 kind: "caption"; color: tile.missing ? Theme.dangerInk : Theme.muted
                                 elide: Text.ElideRight; maximumLineCount: 1
                             }
@@ -570,28 +681,28 @@ Window {
                                 onPressed: function(event) {
                                     pressX = event.x; pressY = event.y; startedDrag = false; window.cursorIndex = tile.index;
                                     if (event.button === Qt.RightButton) {
-                                        if (!tile.chosen) window.shelf.select(tile.modelData.id, false, false);
-                                        window.contextItem = tile.modelData.id; (itemMenuLoader.get() as Menu).popup();
+                                        if (!tile.chosen) window.shelf.select(tile.key, false, false);
+                                        window.contextItem = tile.key; (itemMenuLoader.get() as Menu).popup();
                                     } else if (!tile.chosen || (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.ShiftModifier)))
-                                        window.shelf.select(tile.modelData.id, !!(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)), !!(event.modifiers & Qt.ShiftModifier));
+                                        window.shelf.select(tile.key, !!(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)), !!(event.modifiers & Qt.ShiftModifier));
                                     interaction.forceActiveFocus();
                                 }
                                 onClicked: function(event) {
                                     if (event.button === Qt.LeftButton && !startedDrag && !(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.ShiftModifier)))
-                                        window.shelf.select(tile.modelData.id, false, false);
+                                        window.shelf.select(tile.key, false, false);
                                 }
                                 onPositionChanged: function(event) {
                                     if (pressed && (pressedButtons & Qt.LeftButton) && !startedDrag && !window.shelf.picking && Math.abs(event.x - pressX) + Math.abs(event.y - pressY) > 9) {
                                         startedDrag = true; window.shelf.dragSelected();
                                     }
                                 }
-                                onDoubleClicked: if (!startedDrag && !window.shelf.picking) window.shelf.openItem(tile.modelData.id)
+                                onDoubleClicked: if (!startedDrag && !window.shelf.picking) window.shelf.openItem(tile.key)
                                 cursorShape: pressed ? Qt.ClosedHandCursor : Qt.PointingHandCursor
                             }
                             // The full name, where the label had to shorten it.
                             ToolTip {
-                                visible: tileMouse.containsMouse && !tileMouse.pressed && nameLabel.truncated
-                                text: tile.modelData.name
+                                visible: tileMouse.containsMouse && !tileMouse.pressed && text.length > 0 && (nameLabel.truncated || tile.entry.type === "text/url")
+                                text: tile.entry.type === "text/url" ? Tiles.shortUrl(tile.entry) : nameLabel.text
                             }
                         }
                     }
