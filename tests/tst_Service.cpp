@@ -33,6 +33,11 @@ private slots:
         QVERIFY(QDir::isAbsolutePath(m["logs"].toString()));
         QVERIFY((QStringList{"dev", "manual", "appimage", "macos-bundle", "windows-installer"}.contains(m["install"].toString())));
         QCOMPARE(manifest(true, "ctrl + alt + s")["shortcuts"].toArray().first().toObject()["accelerator"].toString(), QString("Ctrl+Alt+S"));
+        // SPEC 8.5: a cleared shortcut is still listed, with an empty accelerator.
+        const QJsonArray cleared = manifest(true, "")["shortcuts"].toArray();
+        QCOMPARE(cleared.size(), 1);
+        QCOMPARE(cleared.first().toObject()["id"].toString(), QString("show-shelf"));
+        QVERIFY(cleared.first().toObject()["accelerator"].toString().isEmpty());
     }
     // Box's Flows start on item.added: the files just added, else a link or text.
     void addedEventCarriesFilesThenLinkOrText()

@@ -29,6 +29,7 @@ add_library(arcade_link STATIC
   vendor/arcade-link/qt/ArcadeLink.cpp vendor/arcade-link/qt/ArcadeLink.h
   vendor/arcade-link/qt/ArcadeAccelerator.cpp vendor/arcade-link/qt/ArcadeAccelerator.h
   vendor/arcade-link/qt/ArcadeShortcuts.cpp vendor/arcade-link/qt/ArcadeShortcuts.h
+  vendor/arcade-link/qt/ArcadeHotkeys.cpp vendor/arcade-link/qt/ArcadeHotkeys.h vendor/arcade-link/qt/ArcadeSystemSheets.inc
   vendor/arcade-link/qt/ArcadeTrayHost.cpp vendor/arcade-link/qt/ArcadeTrayHost.h
   vendor/arcade-link/qt/ArcadeInstall.cpp vendor/arcade-link/qt/ArcadeInstall.h
   vendor/arcade-link/qt/ArcadeInstallPlatform.cpp

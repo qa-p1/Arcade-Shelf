@@ -30,6 +30,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - **Arcade Link 1.4.** The vendored Qt module and design kit are Link 1.4's.
 
 ### Fixed
+- **The shortcut recorder takes any chord and says who has it.** On Windows it hears Win combinations, Print and
+  chords another program already holds (Link 1.4's recorder). A chord another Arcade app uses shows "Arcade Find
+  already uses Ctrl+Alt+F" with **Take it from Find**, which clears it there and registers it here; a chord Windows
+  or another program holds offers **Use anyway**. Punctuation, Print, Pause and media keys register on Windows.
+- **Another Arcade app can take Shelf's shortcut.** An empty `app.shortcuts.set` clears it (SPEC 8.5): Shelf lets
+  the chord go, keeps "none" and lists the shortcut with an empty accelerator. A cleared shortcut says "No global
+  shortcut" after a restart instead of "Not registered yet".
 - **The UI test's frame wait asks for a frame on every poll**, so an idle collapsed capsule (macOS CI) no longer
   times out waiting for one.
 - **Tiles say each thing once.** A snippet's first line is its title and the line under it says what it is and how

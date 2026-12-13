@@ -1646,21 +1646,23 @@ void Server::handle(QLocalSocket *socket, const QJsonObject &m)
             return;
         }
         if (method == u"app.shortcuts.set") {
-            const auto accelerator = params.value(QStringLiteral("accelerator")).toString();
+            const auto acceleratorVal = params.value(QStringLiteral("accelerator"));
+            if (!acceleratorVal.isString() || params.value(QStringLiteral("id")).toString().isEmpty()) {
+                deny(QStringLiteral("invalid_params"));
+                return;
+            }
+            const auto accelerator = acceleratorVal.toString();
             if (accelerator.isEmpty()) {
-                deny(QStringLiteral("invalid_params"));
-                return;
+                // Link 1.4 (SPEC §8.5): empty accelerator clears the binding.
+                validated.insert(QStringLiteral("accelerator"), QString());
+            } else {
+                const auto normalized = Accelerator::normalize(accelerator);
+                if (normalized.isEmpty()) {
+                    deny(QStringLiteral("invalid_accelerator"));
+                    return;
+                }
+                validated.insert(QStringLiteral("accelerator"), normalized);
             }
-            const auto normalized = Accelerator::normalize(accelerator);
-            if (normalized.isEmpty()) {
-                deny(QStringLiteral("invalid_accelerator"));
-                return;
-            }
-            if (params.value(QStringLiteral("id")).toString().isEmpty()) {
-                deny(QStringLiteral("invalid_params"));
-                return;
-            }
-            validated.insert(QStringLiteral("accelerator"), normalized);
         }
         if (method == u"app.settings.import") {
             bool valid = params.value(QStringLiteral("inputs")).isArray() &&

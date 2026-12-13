@@ -45,7 +45,8 @@ QJsonObject manifest(bool enabled, QString shortcut)
 {
     QJsonArray shortcuts;
     const QString canonical = ArcadeLink::Accelerator::normalize(shortcut);
-    if (!canonical.isEmpty()) shortcuts.append(QJsonObject{{"id", "show-shelf"}, {"accelerator", canonical}});
+    // SPEC 8.5: a cleared shortcut stays listed with an empty accelerator, so Control and the recorders see it as free.
+    shortcuts.append(QJsonObject{{"id", "show-shelf"}, {"accelerator", canonical}});
     QJsonObject document{{"schema", 1}, {"id", AppId}, {"name", "Arcade Shelf"}, {"version", Version}, {"link", QJsonObject{{"protocol", QJsonArray{1}}}}, {"executable", ArcadeLink::executablePath()}, {"launch", QJsonObject{{"background", QJsonArray{"--background"}}}}, {"shortcuts", shortcuts}, {"settings", QJsonObject{{"linkEnabled", enabled}}}, {"actions", enabled ? publicActions() : QJsonArray{}}, {"menu", trayMenu()}, {"logs", QDir::toNativeSeparators(QDir::cleanPath(dataRoot() + QStringLiteral("/logs")))}, {"docs", QJsonObject{{"version", Version}}}, {"events", QJsonArray{QJsonObject{{"id", "item.added"}, {"title", "Something is added to Shelf"}}, QJsonObject{{"id", "shortcut.used"}, {"title", "Arcade Shelf shortcut pressed"}}}}, {"install", ArcadeApp::installMethod(AppId)}};
     // Link 1.4: Find can list Shelf's items beside its files while connections are on.
     if (enabled) document.insert("search", Search::providerManifest());

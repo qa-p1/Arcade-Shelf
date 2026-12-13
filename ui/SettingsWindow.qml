@@ -183,15 +183,30 @@ Window {
                     ShortcutRecorder {
                         id: recorder
                         objectName: "shortcutRecorder"
+                        readonly property var pending: root.shelf.shortcutConflict
                         sequence: root.shelf.shortcut
                         defaultSequence: root.shelf.defaultShortcut
                         allowEmpty: true
-                        conflict: root.shelf.shortcutWarning
+                        // A chord just recorded that someone else has (SPEC 8.5), else a note about the saved one.
+                        conflict: pending.conflict ? pending.message : root.shelf.shortcutWarning
+                        canOverwrite: !!pending.conflict && pending.canOverwrite
+                        overwriteLabel: pending.overwriteLabel || "Use anyway"
+                        held: root.shelf.hotkeyHeld
                         note: root.shelf.platformStatus
-                        onCaptured: sequence => root.shelf.shortcut = sequence
+                        // Windows: a low-level hook hears Win combinations and chords other programs hold.
+                        onRecordingChanged: recording ? root.shelf.startHotkeyRecording() : root.shelf.stopHotkeyRecording()
+                        onCaptured: sequence => root.shelf.proposeShortcut(sequence)
                         onCleared: root.shelf.shortcut = ""
-                        onResetRequested: root.shelf.shortcut = defaultSequence
-                        onChooseAnother: recording = true
+                        onResetRequested: root.shelf.proposeShortcut(defaultSequence)
+                        onOverwrite: root.shelf.overwriteShortcut()
+                        onChooseAnother: { root.shelf.dismissShortcutConflict(); recording = true }
+                        Connections {
+                            target: root.shelf
+                            function onHotkeyRecorded(sequence) { recorder.recording = false; root.shelf.proposeShortcut(sequence) }
+                            function onHotkeyCancelled() { recorder.recording = false }
+                            function onHotkeyCleared() { recorder.recording = false; root.shelf.shortcut = "" }
+                            function onHotkeyInvalid(reason) { recorder.error = reason }
+                        }
                     }
                 }
             }

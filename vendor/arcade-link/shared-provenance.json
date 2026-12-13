@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/qa-p1/Arcade-Link",
-  "commit": "a62c4a1fe9356e44ba8bbd88781e1e318781b5e8",
-  "reference": "a62c4a1fe9356e44ba8bbd88781e1e318781b5e8",
+  "commit": "1389534d65c8a9b1465cb718bf8161345648ae55",
+  "reference": "1389534d65c8a9b1465cb718bf8161345648ae55",
   "files": [
     {
       "source": "packaging/windows/README.md",
@@ -36,7 +36,7 @@
     {
       "source": "tools/validate_shortcuts.py",
       "destination": "scripts/validate_shortcuts.py",
-      "sha256": "3b5d2981ab87fdf07437daa294dce825d59b63580430e9ffa2b58e87d5d72cf0"
+      "sha256": "ddf4e59c54a4b68ed2b0f58fd2cd6f21286c9179d7da4b90d9849d84b08a7c29"
     },
     {
       "source": "spec/arcade-release.schema.json",
@@ -56,7 +56,7 @@
     {
       "source": "spec/vectors/accelerators.json",
       "destination": "vendor/arcade-link/shared/spec/vectors/accelerators.json",
-      "sha256": "67d0d5a86e8d9f953c2cf779136c790bdd62d7983fa12d36a65c446e12b246ec"
+      "sha256": "80fd6f6e1cd1c238c52e00e559a474fd10e0d94d9ddf5d23d812ec61c94734ea"
     },
     {
       "source": "spec/vectors/shortcuts.json",

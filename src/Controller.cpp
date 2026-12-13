@@ -26,12 +26,18 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QJSValue>
+#include <thread>
 
 namespace Shelf {
 Controller::Controller(QString root, bool background, QObject *parent)
     : QObject(parent), m_service(new Service(root, nullptr, background)), m_peers(this), m_desktop(this), m_backdrop(this), m_fullscreen(this), m_root(std::move(root)), m_visible(!background)
 {
     m_service->moveToThread(&m_thread);
+    connect(&m_hotkeyRecorder, &ArcadeLink::Hotkeys::Recorder::heldChanged, this, &Controller::hotkeyHeldChanged);
+    connect(&m_hotkeyRecorder, &ArcadeLink::Hotkeys::Recorder::chordRecorded, this, &Controller::hotkeyRecorded);
+    connect(&m_hotkeyRecorder, &ArcadeLink::Hotkeys::Recorder::invalidChord, this, &Controller::hotkeyInvalid);
+    connect(&m_hotkeyRecorder, &ArcadeLink::Hotkeys::Recorder::cancelled, this, &Controller::hotkeyCancelled);
+    connect(&m_hotkeyRecorder, &ArcadeLink::Hotkeys::Recorder::cleared, this, &Controller::hotkeyCleared);
     connect(&m_thread, &QThread::finished, m_service, &QObject::deleteLater);
     connect(&m_backdrop, &Backdrop::changed, this, &Controller::changed);
     connect(m_service, &Service::snapshot, this, [this](QJsonArray collections, QJsonArray content, QString active, QJsonObject settings, bool undo, qint64 ownedContentBytes) {
@@ -74,7 +80,8 @@ Controller::Controller(QString root, bool background, QObject *parent)
         const auto peerSettings = m_settings["peers"].toObject();
         for (auto it = peerSettings.begin(); it != peerSettings.end(); ++it) m_peers.setPeerEnabled(it.key(), it.value().toBool(true));
         if (first) m_dock = settings["dockEdge"].toString();
-        if ((first || previousShortcut != shortcut()) && m_appliedShortcut != shortcut() && shortcutWarning().isEmpty()) {
+        // At start always (a cleared shortcut says "No global shortcut", not "Not registered yet").
+        if (first || (previousShortcut != shortcut() && m_appliedShortcut != shortcut())) {
             m_desktop.configureShortcut(shortcut(), ArcadeLink::executablePath());
             m_appliedShortcut = shortcut();
         }
@@ -447,9 +454,58 @@ void Controller::setTheme(QString value)
 void Controller::setShortcut(QString value)
 {
     if (value.size() > 100) return;
+    m_pendingShortcut.clear();
+    m_pendingConflict = {};
     saveSetting("shortcut", value);
-    if (shortcutWarning().isEmpty()) m_desktop.configureShortcut(value, ArcadeLink::executablePath());
-    else feedback(shortcutWarning());
+    // The user chose it (a conflict was shown first): register it, and keep what the desktop says in the status.
+    m_desktop.configureShortcut(value, ArcadeLink::executablePath());
+    m_appliedShortcut = value;
+    emit changed();
+}
+void Controller::proposeShortcut(QString value)
+{
+    const QString canonical = ArcadeLink::normalizeAccelerator(value);
+    if (canonical.isEmpty()) return;
+    QList<QJsonObject> manifests;
+    for (const auto v : m_peers.manifests()) manifests << v.toObject();
+    QStringList own;
+    // Our own saved chord is not a conflict, unless a peer holds it too (then offer to take it back).
+    if (!m_appliedShortcut.isEmpty() && shortcutWarning().isEmpty()) own << m_appliedShortcut;
+    const auto conflict = ArcadeLink::Hotkeys::check(manifests, AppId, canonical, own);
+    // Saved as recorded (Ctrl+Alt+J); the canonical form is only for the comparison.
+    if (!conflict.isConflict()) {
+        setShortcut(value);
+        return;
+    }
+    m_pendingShortcut = value;
+    m_pendingConflict = conflict;
+    emit changed();
+}
+void Controller::overwriteShortcut()
+{
+    if (m_pendingShortcut.isEmpty() || !m_pendingConflict.canOverwrite()) return;
+    const auto taken = m_pendingConflict;
+    const QString value = m_pendingShortcut;
+    setShortcut(value);
+    if (taken.kind != ArcadeLink::Hotkeys::ConflictKind::Arcade) return;
+    // The peer gives the chord up off the UI thread; the save above met it still holding the chord, so register again.
+    QPointer<Controller> self(this);
+    std::thread([self, taken, value] {
+        const bool released = ArcadeLink::Hotkeys::releaseFromPeer(ArcadeLink::Locations::discover(), AppId,
+                                                                   QCoreApplication::applicationVersion(), taken.appId, taken.shortcutId);
+        QMetaObject::invokeMethod(qApp, [self, released, value, taken] {
+            if (!self) return;
+            if (released && self->shortcut() == value) self->m_desktop.configureShortcut(value, ArcadeLink::executablePath());
+            // False covers a closed peer and one too old to clear a shortcut (Link 1.4); both keep the chord.
+            else if (!released) self->feedback(taken.appName + " didn't give up " + value + ". Change it in " + taken.appName + ", or choose another.");
+        });
+    }).detach();
+}
+void Controller::dismissShortcutConflict()
+{
+    m_pendingShortcut.clear();
+    m_pendingConflict = {};
+    emit changed();
 }
 void Controller::setExpanded(bool value)
 {

@@ -204,24 +204,60 @@ Item {
 
         function test_shortcut_recorder() {
             compare(recorder.displayKeys("Ctrl+Alt+S").length, 3)
+            compare(recorder.displayKeys("Ctrl+Alt+Slash")[2], "/")
             let captured = ""
+            let clearedCount = 0
+            let overwriteCount = 0
+            let useAnywayCount = 0
             const on = s => captured = s
+            const onCleared = () => clearedCount++
+            const onOverwrite = () => overwriteCount++
+            const onUseAnyway = () => useAnywayCount++
             recorder.captured.connect(on)
+            recorder.cleared.connect(onCleared)
+            recorder.overwrite.connect(onOverwrite)
+            recorder.useAnyway.connect(onUseAnyway)
             recorder.recording = true
             const field = recorder.children[0].children[0]
             field.forceActiveFocus()
             recorder.recording = true
-            keyClick(Qt.Key_K)              // no modifier: ignored
+            keyClick(Qt.Key_K)              // no modifier: stays recording and shows hint
             verify(recorder.recording)
+            verify(recorder.error.length > 0)
             keyClick(Qt.Key_F5)             // F-keys alone are allowed
             compare(captured, "F5")
+            compare(recorder.error, "")
             recorder.recording = true
             keyClick(Qt.Key_J, Qt.ControlModifier | Qt.ShiftModifier)
             compare(captured, Qt.platform.os === "osx" ? "Shift+Super+J" : "Ctrl+Shift+J")
             recorder.recording = true
+            keyClick(Qt.Key_Delete)
+            compare(clearedCount, 1)
+            verify(!recorder.recording)
+            recorder.recording = true
             keyClick(Qt.Key_Escape)
             verify(!recorder.recording)
+
+            // Conflict notice: overwrite button shown only when canOverwrite is true.
+            const overwriteButton = findChild(recorder, "overwriteButton")
+            verify(overwriteButton !== null)
+            recorder.conflict = "Arcade Find already uses Ctrl+Alt+F."
+            recorder.canOverwrite = true
+            recorder.overwriteLabel = "Take it from Find"
+            verify(overwriteButton.visible)
+            compare(overwriteButton.text, "Take it from Find")
+            overwriteButton.clicked()
+            compare(overwriteCount, 1)
+            compare(useAnywayCount, 1)
+            recorder.canOverwrite = false
+            verify(!overwriteButton.visible)
+            recorder.conflict = ""
+            recorder.canOverwrite = true
+
             recorder.captured.disconnect(on)
+            recorder.cleared.disconnect(onCleared)
+            recorder.overwrite.disconnect(onOverwrite)
+            recorder.useAnyway.disconnect(onUseAnyway)
         }
 
         function test_dark_theme_follows() {

@@ -1,3 +1,4 @@
+#include "ArcadeHotkeys.h"
 #include "DesktopPrivate.h"
 #include "Identity.h"
 
@@ -270,6 +271,21 @@ void Desktop::setShortcutStatus(const QString &message)
 QString Desktop::validateShortcut(const QString &accelerator)
 {
     if (accelerator.trimmed().isEmpty()) return {};
+#ifdef Q_OS_WIN
+    {
+        // Windows takes any chord Link can map to a virtual key (SPEC 8.5), not only what QKeySequence parses.
+        const QString canonical = ArcadeLink::normalizeAccelerator(accelerator);
+        const auto native = ArcadeLink::Hotkeys::windowsNative(canonical);
+        if (canonical.isEmpty() || !native.valid) return QStringLiteral("Windows can't use this key as a shortcut. Choose another.");
+        const QString why = ArcadeLink::Hotkeys::unusable(canonical);
+        if (!why.isEmpty()) return why;
+        constexpr quint32 ctrl = 2, shift = 4, win = 8;
+        const bool clipboard = ((native.modifiers == ctrl || native.modifiers == win) && (native.vk == 'C' || native.vk == 'V' || native.vk == 'X')) ||
+                               (native.vk == VK_INSERT && (native.modifiers == ctrl || native.modifiers == shift));
+        if (clipboard) return QStringLiteral("Couldn't use this shortcut. Copy, cut and paste keys can't be global; choose another.");
+        return {};
+    }
+#endif
     const auto shortcut = parseShortcut(accelerator);
     if (shortcut.key == Qt::Key_unknown || shortcut.nativeKey.isEmpty())
         return QStringLiteral("Choose one letter, number, function key or navigation key");
@@ -290,6 +306,16 @@ QString Desktop::validateShortcut(const QString &accelerator)
 void Desktop::rebindShortcut(const QString &accelerator, const QString &executable,
                              std::function<void(QJsonObject, ArcadeLink::Error)> reply)
 {
+    if (accelerator.trimmed().isEmpty()) {
+        // Link 1.4: an empty accelerator clears the binding (another app's "Take it from Shelf").
+        if (m_shortcutReply) {
+            reply({}, ArcadeLink::Error::make("busy", "A shortcut change is in progress."));
+            return;
+        }
+        configureShortcut(QString(), executable);
+        reply({{"applied", true}, {"via", "native"}}, {});
+        return;
+    }
     const QString canonical = ArcadeLink::normalizeAccelerator(accelerator);
     const QString error = canonical.isEmpty() ? QStringLiteral("Invalid accelerator.") : validateShortcut(canonical);
     if (!error.isEmpty()) {
@@ -328,19 +354,10 @@ void Desktop::configureShortcut(const QString &accelerator, const QString &execu
         return;
     }
 #ifdef Q_OS_WIN
-    const auto shortcut = parseShortcut(d->accelerator);
-    UINT modifiers = MOD_NOREPEAT;
-    if (shortcut.modifiers.testFlag(Qt::ControlModifier)) modifiers |= MOD_CONTROL;
-    if (shortcut.modifiers.testFlag(Qt::AltModifier)) modifiers |= MOD_ALT;
-    if (shortcut.modifiers.testFlag(Qt::ShiftModifier)) modifiers |= MOD_SHIFT;
-    if (shortcut.modifiers.testFlag(Qt::MetaModifier)) modifiers |= MOD_WIN;
-    UINT key = 0;
-    if ((shortcut.key >= Qt::Key_A && shortcut.key <= Qt::Key_Z) || (shortcut.key >= Qt::Key_0 && shortcut.key <= Qt::Key_9)) key = UINT(shortcut.key);
-    else if (shortcut.key >= Qt::Key_F1 && shortcut.key <= Qt::Key_F24) key = VK_F1 + UINT(shortcut.key - Qt::Key_F1);
-    else {
-        const QHash<int, UINT> keys{{Qt::Key_Space, VK_SPACE}, {Qt::Key_Tab, VK_TAB}, {Qt::Key_Return, VK_RETURN}, {Qt::Key_Enter, VK_RETURN}, {Qt::Key_Escape, VK_ESCAPE}, {Qt::Key_Home, VK_HOME}, {Qt::Key_End, VK_END}, {Qt::Key_Left, VK_LEFT}, {Qt::Key_Right, VK_RIGHT}, {Qt::Key_Up, VK_UP}, {Qt::Key_Down, VK_DOWN}, {Qt::Key_PageUp, VK_PRIOR}, {Qt::Key_PageDown, VK_NEXT}, {Qt::Key_Insert, VK_INSERT}};
-        key = keys.value(int(shortcut.key));
-    }
+    // Link's Windows key table: letters, digits, F-keys, navigation, punctuation, Print, Pause, media keys.
+    const auto native = ArcadeLink::Hotkeys::windowsNative(d->accelerator);
+    const UINT modifiers = MOD_NOREPEAT | native.modifiers;
+    const UINT key = native.valid ? native.vk : 0;
     d->hotkeyRegistered = key && RegisterHotKey(nullptr, d->hotkeyId, modifiers, key);
     setShortcutStatus(d->hotkeyRegistered ? QStringLiteral("Ready · %1").arg(d->accelerator)
                                           : QStringLiteral("This shortcut is unavailable or already used by another application"));

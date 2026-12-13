@@ -5,6 +5,7 @@
 #include "platform/Backdrop.h"
 #include "platform/FullscreenGuard.h"
 #include "ArcadeTrayHost.h"
+#include "ArcadeHotkeys.h"
 #include <QDir>
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
@@ -38,6 +39,11 @@ class Controller : public QObject {
     Q_PROPERTY(QString shortcut READ shortcut WRITE setShortcut NOTIFY changed)
     Q_PROPERTY(QString defaultShortcut READ defaultShortcut CONSTANT)
     Q_PROPERTY(QString shortcutWarning READ shortcutWarning NOTIFY changed)
+    // The conflict for a chord just recorded (Link 1.4, SPEC 8.5): Hotkeys::Conflict::toVariantMap(), or empty.
+    Q_PROPERTY(QVariantMap shortcutConflict READ shortcutConflict NOTIFY changed)
+    // Windows: a low-level-hook recorder (Win combinations, chords other programs hold). Elsewhere
+    // startHotkeyRecording() returns false and QML's key events are used.
+    Q_PROPERTY(QString hotkeyHeld READ hotkeyHeld NOTIFY hotkeyHeldChanged)
     Q_PROPERTY(QString platformStatus READ platformStatus NOTIFY changed)
     Q_PROPERTY(QString dockEdge READ dockEdge NOTIFY changed)
     // The remembered edge, also while the panel is open (empty when floating).
@@ -92,6 +98,15 @@ public:
     QString defaultShortcut() const { return Store::defaultShortcut(); }
     QString shortcut() const { return m_settings["shortcut"].toString(Store::PreviousDefaultShortcut); }
     QString shortcutWarning() const;
+    QVariantMap shortcutConflict() const { return m_pendingConflict.isConflict() ? m_pendingConflict.toVariantMap() : QVariantMap{}; }
+    QString hotkeyHeld() const { return m_hotkeyRecorder.held(); }
+    Q_INVOKABLE bool startHotkeyRecording() { return m_hotkeyRecorder.start(); }
+    Q_INVOKABLE void stopHotkeyRecording() { m_hotkeyRecorder.stop(); }
+    // A recorded chord: saved when it is free, otherwise held until overwriteShortcut() or dismissShortcutConflict().
+    Q_INVOKABLE void proposeShortcut(QString value);
+    // "Take it from <App>" (the peer clears its binding, then Shelf registers the chord again) or "Use anyway".
+    Q_INVOKABLE void overwriteShortcut();
+    Q_INVOKABLE void dismissShortcutConflict();
     QString platformStatus() const { return m_desktop.shortcutStatus(); }
     // Preserve the user's edge while the panel is open; only the compact tab
     // exposes it to QML. Closing the panel returns to the same edge.
@@ -197,6 +212,11 @@ public:
     Q_INVOKABLE void setStartAtLogin(bool value);
 signals:
     void changed();
+    void hotkeyHeldChanged();
+    void hotkeyRecorded(QString sequence);
+    void hotkeyInvalid(QString reason);
+    void hotkeyCancelled();
+    void hotkeyCleared();
     void itemsChanged();
     void shelvesChanged();
     void pulse();
@@ -246,6 +266,9 @@ private:
     qint64 m_ownedContentBytes = 0;
     ArcadeLink::ArcadeTrayHost m_trayHost{ArcadeLink::Locations::discover(), AppId, this};
     QString m_appliedShortcut;
+    QString m_pendingShortcut;
+    ArcadeLink::Hotkeys::Conflict m_pendingConflict;
+    ArcadeLink::Hotkeys::Recorder m_hotkeyRecorder;
     QSet<QString> m_selected;
     QStringList m_pickTypes;
     bool m_startAtLogin = false;

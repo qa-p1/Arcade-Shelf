@@ -833,6 +833,40 @@ comparing normalized accelerators (case-insensitive, modifier order ignored,
 Control = Ctrl, Option = Alt, Cmd = Super; `spec/vectors/accelerators.json`),
 from the registry, without IPC.
 
+**Recording and conflicts (Link 1.4).** A recorder accepts every chord the
+canonical notation can express except ones that would take typing away from
+every app: a printable key needs a modifier other than Shift (function keys,
+Print, Pause, Insert, Menu and media keys may stand alone), and global
+shortcuts are single chords. On Windows the recorder reads the chord through
+a low-level keyboard hook for the length of one recording (Rust
+`hotkeys::record`), so Win combinations, Print Screen and chords another
+program already holds can be picked; the hook swallows only what it
+records, only while the app is in front, and stops on Escape, on the first
+chord or when the app loses the foreground. Windows skips a process's own
+low-level hook while its window is in front if the process takes raw
+keyboard input, as winit (eframe, Tauri) does, so the recording sets the
+process's raw keyboard registrations aside and restores them when it ends.
+Elsewhere it reads the toolkit's key events by logical key (the key the
+layout produces, as the OS's shortcut APIs see it), with shifted punctuation
+named by its key. One conflict is shown, best first:
+
+1. Another Arcade app's published shortcut: "<App> already uses <chord>.",
+   with **Take it from <App>**, which saves it here and asks a running peer to
+   clear its binding with `app.shortcuts.set` and an empty accelerator (a peer
+   that isn't running learns at its next start that the chord is held).
+2. A known OS shortcut (catalog `shortcuts/windows-system.json` and
+   `macos-system.json`, bundled with Link): **Use anyway** when the OS would
+   still hand the chord out; otherwise only **Choose another**.
+3. A chord the OS refuses right now (Windows `RegisterHotKey` fails; Rust
+   `hotkeys::probe`): another program holds it, so only **Choose another**.
+
+The app's own current bindings are never conflicts with itself. Hyprland apps
+add their compositor binds (`hyprctl -j binds`) as a system conflict.
+
+`app.shortcuts.set` with `accelerator: ""` clears that binding (Link 1.4):
+the app unregisters it, persists "none" and publishes an empty accelerator,
+so other recorders stop reporting it.
+
 **Canonical notation.** Files use modifiers `Ctrl`, `Alt`, `Shift`, `Super`,
 always in that order, then one key joined with `+`: `Ctrl+Shift+P`,
 `Ctrl+Alt+Shift+L`, `Shift+Super+P`. `Super` means Cmd on macOS; `Alt` means
@@ -861,7 +895,8 @@ whitespace around `+`, and returns canonical text or an error. Aliases:
   as a tap key: `SUPER + SUPER_L` → `Super`; ordinary repeated modifiers
   and multi-modifier chords without a key are errors.
 - `/ - = , . ; ' \` [ ] \\` map to the corresponding named punctuation;
-  Plus → Equal, without an implied Shift. XKB slash/comma/period/minus/equal,
+  Plus and Equals → Equal, without an implied Shift; the UI-toolkit names
+  OpenBracket/CloseBracket → BracketLeft/BracketRight and Backtick → Backquote (Link 1.4). XKB slash/comma/period/minus/equal,
   grave/apostrophe/bracketleft/bracketright/backslash/semicolon are accepted.
 - Return → Enter; Esc → Escape; Del → Delete; Ins → Insert; PgUp/Prior/Page_Up
   → PageUp; PgDn/Next/Page_Down → PageDown; ArrowUp/Down/Left/Right → directions;
