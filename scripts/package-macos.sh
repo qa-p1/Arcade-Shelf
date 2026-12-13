@@ -32,5 +32,22 @@ ln -s /Applications "$SHELF_STAGE/Applications"
 mkdir -p "$SHELF_OUTPUT"
 [ "$SHELF_ARCH" != aarch64 ] || SHELF_ARCH=arm64
 [ "$SHELF_ARCH" != x86_64 ] || SHELF_ARCH=x64
-hdiutil create -volname 'Arcade Shelf' -srcfolder "$SHELF_STAGE" -ov -format UDZO "$SHELF_OUTPUT/Arcade-Shelf-$SHELF_VERSION-macos-$SHELF_ARCH.dmg"
+SHELF_DMG="$SHELF_OUTPUT/Arcade-Shelf-$SHELF_VERSION-macos-$SHELF_ARCH.dmg"
+attempt=1
+while :; do
+  rm -f "$SHELF_DMG"
+  if hdiutil create -volname 'Arcade Shelf' -srcfolder "$SHELF_STAGE" -ov -format UDZO "$SHELF_DMG"; then
+    break
+  fi
+  if [ "$attempt" -ge 5 ]; then
+    echo "hdiutil create failed after $attempt attempts" >&2
+    exit 1
+  fi
+  echo "hdiutil create failed (attempt $attempt/5); retrying..." >&2
+  for vol in /Volumes/'Arcade Shelf'*; do
+    [ -e "$vol" ] && hdiutil detach -force "$vol" >/dev/null 2>&1 || true
+  done
+  attempt=$((attempt + 1))
+  sleep 5
+done
 echo 'Development DMG created. Signing and notarization have not been performed.'
