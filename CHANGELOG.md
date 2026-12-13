@@ -7,7 +7,31 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [1.4.0] - 2026-12-11
 
+### Added
+- **Shelf in Arcade Find.** With Connected apps on, Shelf is a live search provider (Link 1.4): Find lists matching
+  Shelf items from every collection, with Open, Copy and Remove from Shelf. An empty search lists nothing, and
+  Shelf looks each item up again instead of trusting the caller's copy.
+- **Aliases and usage ranking.** An item's alias (right-click, Alias…) finds it first in the filter and in Find; the
+  items you open, copy or drag out most come first among matches. Both stay on this computer and can be cleared in
+  Settings > Storage.
+- **Send to Shelf is the suite's "keep this for later".** Add to Shelf carries the shared `item.keep` job, so the
+  result cards in other Arcade apps send to Shelf's current collection.
+- **Open-to-first-frame timing.** `status` reports `firstFrameMs` (`last`, `p95`, `samples` over the last 20 opens
+  from the shortcut), and the shortcut announces `shortcut.used` for Arcade Tools' tour.
+- **A welcome and a What's new card.** A new install's empty collection says what Shelf does and its shortcut;
+  Settings shows what changed in 1.4 once.
+
 ### Changed
+- **Option+Command+S on new macOS installs** (Link 1.4 shortcut family). Existing installs keep their shortcut.
+- **Troubleshooting in the tray menu.** Restart Arcade Shelf and a new About Arcade Shelf sit in a Troubleshooting
+  submenu, after Open, Settings and Collect from clipboard.
+- **Larger panel text.** Tile titles are 15 px and their second lines, snippets and the capsule's hint 14 px (Link
+  1.4 overlay type).
+- **Arcade Link 1.4.** The vendored Qt module and design kit are Link 1.4's.
+
+### Fixed
+- **The UI test's frame wait asks for a frame on every poll**, so an idle collapsed capsule (macOS CI) no longer
+  times out waiting for one.
 - **Tiles say each thing once.** A snippet's first line is its title and the line under it says what it is and how
   big ("Text · 1.2 kB"), instead of repeating the same shortened text twice; the preview shows the rest of the
   snippet, or a quote mark when the first line was all of it. Links show their site as the title and their path

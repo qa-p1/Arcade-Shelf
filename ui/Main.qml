@@ -165,6 +165,12 @@ Window {
             (confirmActionLoader.get() as Dialog).open();
         } else shelf.runPeer(offer.app, offer.action || offer.id);
     }
+    // The user's own word for an item: typing it in the filter (or in Arcade Find) finds that item first.
+    property string aliasItem: ""
+    function editAlias(id: string) {
+        aliasItem = id;
+        (aliasDialogLoader.get() as Dialog).open();
+    }
     function editCollection(id: string, name: string, mode: string) {
         collectionToEdit = id; collectionMode = mode; collectionDraft = name;
         (collectionDialogLoader.get() as Dialog).open();
@@ -393,13 +399,13 @@ Window {
                         Label {
                             Layout.fillWidth: true
                             text: window.dragHover ? "Drop to collect" : window.shelf.activeName
-                            kind: "body"; medium: true
+                            kind: "overlay"; medium: true
                             elide: Text.ElideRight
                         }
                         Label {
                             Layout.fillWidth: true
                             text: window.shelf.count ? "Click to open" : "Drop files, text or links"
-                            kind: "small"; color: Theme.muted
+                            kind: "overlaySub"; color: Theme.muted
                             elide: Text.ElideRight
                         }
                     }
@@ -636,7 +642,7 @@ Window {
                                     anchors.fill: parent; anchors.margins: Theme.space4
                                     text: tile.bodyText
                                     textFormat: Text.PlainText
-                                    kind: "caption"; color: Theme.muted
+                                    kind: "overlaySub"; color: Theme.muted
                                     wrapMode: Text.Wrap; maximumLineCount: 4; elide: Text.ElideRight
                                 }
                                 // A link's site and path are its title and subtitle; the
@@ -650,10 +656,11 @@ Window {
                             Label {
                                 id: nameLabel
                                 objectName: "tileTitle-" + tile.key
-                                x: Theme.space10; y: 98; width: parent.width - Theme.space20
+                                x: Theme.space10; y: 96; width: parent.width - Theme.space20
                                 text: window.titleFor(tile.entry)
                                 textFormat: Text.PlainText
-                                kind: "body"; medium: true
+                                // Overlay type (UI-7, Link 1.4): 15 px titles, 14 px secondary lines.
+                                kind: "overlay"; medium: true
                                 // A file keeps its extension in view; words end in an ellipsis.
                                 elide: tile.isText || tile.entry.type === "text/url" ? Text.ElideRight : Text.ElideMiddle
                                 maximumLineCount: 1
@@ -662,7 +669,7 @@ Window {
                                 x: Theme.space10; y: 118; width: parent.width - Theme.space20
                                 objectName: "tileSubtitle-" + tile.key
                                 text: window.subtitleFor(tile.entry)
-                                kind: "caption"; color: tile.missing ? Theme.dangerInk : Theme.muted
+                                kind: "overlaySub"; color: tile.missing ? Theme.dangerInk : Theme.muted
                                 elide: Text.ElideRight; maximumLineCount: 1
                             }
                             Rectangle {
@@ -717,8 +724,12 @@ Window {
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: grid.y + Math.max(0, (grid.height - height) / 2)
                     iconName: window.shelf.filter.length ? "search" : "plus"
-                    title: window.shelf.filter.length ? "Nothing matches \u201c" + window.shelf.filter + "\u201d" : window.shelf.picking ? "This collection is empty" : "Drop to collect"
+                    // A new install's one-card welcome is this empty collection; it goes once something is collected.
+                    readonly property bool welcome: window.shelf.preferences.welcomeSeen === false
+                    title: window.shelf.filter.length ? "Nothing matches \u201c" + window.shelf.filter + "\u201d" : window.shelf.picking ? "This collection is empty"
+                        : welcome ? "Welcome to Arcade Shelf" : "Drop to collect"
                     text: window.shelf.filter.length ? "Try a different filter." : window.shelf.picking ? "Choose another collection to continue."
+                        : welcome ? "Drop files, text and links here to keep them for later; the originals stay where they are. Press " + window.shelf.shortcut + " to open Shelf from anywhere."
                         : "Keep the originals right where they are. Paste (Ctrl+V) or drop files, text and links."
                     Repeater {
                         model: !window.shelf.filter.length && !window.shelf.picking && grid.height > 220 && window.shelf.expanded ? window.shelf.sources : []
@@ -757,7 +768,7 @@ Window {
                         Label {
                             Layout.fillWidth: true
                             text: window.shelf.pickMultiple ? "Select one or more items." : "Select an item."
-                            kind: "small"; color: Theme.muted; elide: Text.ElideRight
+                            kind: "overlaySub"; color: Theme.muted; elide: Text.ElideRight
                         }
                         Button { text: "Cancel"; onClicked: window.shelf.cancelPick() }
                         Button {
@@ -912,6 +923,7 @@ Window {
                 MenuSeparator {}
                 MenuItem { text: "Copy"; iconName: "copy"; shortcut: "Ctrl+C"; onTriggered: window.shelf.copySelected("content") }
                 MenuItem { text: "Copy path"; onTriggered: window.shelf.copySelected("paths") }
+                MenuItem { text: "Alias…"; iconName: "edit"; onTriggered: window.editAlias(window.contextItem) }
                 MenuSeparator {}
                 MenuItem { text: "Move earlier"; onTriggered: window.moveItem(-1) }
                 MenuItem { text: "Move later"; onTriggered: window.moveItem(1) }
@@ -984,6 +996,48 @@ Window {
                             if (window.collectionMode === "new") window.shelf.createShelf(collectionName.text.trim(), temporaryToggle.checked);
                             else window.shelf.renameShelf(window.collectionToEdit, collectionName.text.trim());
                             collectionDialog.close();
+                        }
+                    }
+                ]
+            }
+        }
+    }
+    Lazy {
+        id: aliasDialogLoader
+        sourceComponent: Component {
+            Dialog {
+                id: aliasDialog
+                title: "Alias"
+                onAboutToShow: aliasField.text = window.shelf.aliasOf(window.aliasItem)
+                onOpened: aliasField.forceActiveFocus()
+                Column {
+                    width: parent.width
+                    spacing: Theme.space8
+                    TextField {
+                        id: aliasField
+                        objectName: "aliasField"
+                        width: parent.width
+                        placeholderText: "A word to find this item by"
+                        maximumLength: 40
+                        onAccepted: aliasSave.clicked()
+                    }
+                    Label {
+                        width: parent.width
+                        kind: "small"
+                        color: Theme.muted
+                        wrapMode: Text.Wrap
+                        text: "Type it in the filter, or in Arcade Find, to get this item first. It stays on this computer."
+                    }
+                }
+                actions: [
+                    Button { text: "Cancel"; onClicked: aliasDialog.close() },
+                    Button {
+                        id: aliasSave
+                        variant: "primary"
+                        text: aliasField.text.trim().length ? "Save" : "Remove alias"
+                        onClicked: {
+                            window.shelf.setAlias(window.aliasItem, aliasField.text.trim());
+                            aliasDialog.close();
                         }
                     }
                 ]

@@ -16,7 +16,9 @@ Existing files and folders are stored as references; collecting them does not mo
 
 The default **Quick Shelf** is temporary. Create additional named collections, choose whether a new collection is temporary, switch between collections, rename, pin, reorder or delete them. Pinned collections are retained. Items in unpinned temporary collections expire after 30 days by default; change retention in **Settings → Storage**, or set it to 0 to keep temporary items.
 
-Drag items inside the grid to reorder them. Select one or more items with clicks, **Shift+arrow** for a range, or **Ctrl+arrow** to toggle items. **Ctrl+A** selects all visible items. Filter the current collection with the search box or **Ctrl+F**; matching checks item names, paths and stored text.
+Drag items inside the grid to reorder them. Select one or more items with clicks, **Shift+arrow** for a range, or **Ctrl+arrow** to toggle items. **Ctrl+A** selects all visible items. Filter the current collection with the search box or **Ctrl+F**; matching checks item names, paths and stored text, and the items you open, copy or drag out most come first among the matches.
+
+Give an item an **alias** from its right-click menu: a short word of your own that finds it first, in the filter and in Arcade Find. Aliases and what you use most stay on this computer (never in a backup); **Settings → Storage → Aliases and usage** clears them.
 
 ## Open, copy and hand off items
 

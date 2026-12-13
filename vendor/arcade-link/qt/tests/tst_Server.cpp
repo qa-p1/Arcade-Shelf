@@ -106,6 +106,103 @@ private slots:
         QVERIFY(!QFile::exists(loc.endpointPath(QStringLiteral("arcade.qt"))));
     }
 
+    // Link 1.4: a live search provider over the wire. The server keeps the caller's limit, drops malformed rows,
+    // denies malformed params and passes the item's id only to searchRun.
+    void searchProvider()
+    {
+        QTemporaryDir dir;
+        const Locations loc = Locations::under(dir.path());
+        Server s(QStringLiteral("arcade.qt"), QStringLiteral("1.4"), loc);
+        serve(s);
+        auto item = [](const QString &id, const QString &title) {
+            return QJsonObject{{QStringLiteral("id"), id}, {QStringLiteral("title"), title}, {QStringLiteral("kind"), QStringLiteral("tool")},
+                               {QStringLiteral("actions"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("open")},
+                                                                                  {QStringLiteral("title"), QStringLiteral("Open")}}}}};
+        };
+        QString seenQuery, seenSource, ranItem, ranAction;
+        int seenLimit = -1;
+        s.searchQuery = [&](const QJsonObject &p, const Responder &r) {
+            seenQuery = p.value(QStringLiteral("query")).toString();
+            seenLimit = p.value(QStringLiteral("limit")).toInt();
+            seenSource = p.value(QStringLiteral("context")).toObject().value(QStringLiteral("source")).toString();
+            r.done({{QStringLiteral("items"), QJsonArray{QJsonObject{{QStringLiteral("title"), QStringLiteral("no id")}},
+                                                         item(QStringLiteral("a"), QStringLiteral("Alpha")),
+                                                         item(QStringLiteral("b"), QStringLiteral("Beta")),
+                                                         item(QStringLiteral("c"), QStringLiteral("Gamma"))}}});
+        };
+        s.searchRun = [&](const QJsonObject &p, const Responder &r) {
+            ranItem = p.value(QStringLiteral("item")).toString();
+            ranAction = p.value(QStringLiteral("action")).toString();
+            if (ranItem != u"a") {
+                r.fail(Error::make(QStringLiteral("not_found"), QStringLiteral("no such item")));
+                return;
+            }
+            r.done({{QStringLiteral("done"), true}});
+        };
+        QString err;
+        QVERIFY2(s.start(&err), qPrintable(err));
+        bool ok = false;
+        onWorker([&] {
+            Error e;
+            auto c = Client::connect(loc, QStringLiteral("arcade.qt"), QStringLiteral("arcade.find"), QStringLiteral("1"), 1000, &e);
+            if (!c) return;
+            const QJsonArray rows = c->searchQuery(QStringLiteral("  al "), QStringLiteral("arcade.find"), 2, 2000, &e);
+            const bool rowsOk = !e.isError() && rows.size() == 2 && rows.at(0).toObject().value(QStringLiteral("id")).toString() == u"a";
+            Error bad;
+            c->call(QStringLiteral("search.query"), {{QStringLiteral("query"), 5}}, &bad);
+            const bool badDenied = bad.code == u"denied";
+            Error badRun;
+            c->call(QStringLiteral("search.run"), {{QStringLiteral("action"), QStringLiteral("open")}}, &badRun);
+            const bool badRunDenied = badRun.code == u"denied";
+            Error re;
+            const QJsonObject ran = c->searchRun(rows.at(0), QStringLiteral("open"), QStringLiteral("arcade.find"), &re);
+            const bool ranOk = !re.isError() && ran.value(QStringLiteral("done")).toBool();
+            Error nf;
+            c->searchRun(QStringLiteral("zzz"), QStringLiteral("open"), QStringLiteral("arcade.find"), &nf);
+            ok = rowsOk && badDenied && badRunDenied && ranOk && nf.isNotFound();
+        });
+        QVERIFY(ok);
+        QCOMPARE(seenQuery, QStringLiteral("  al "));
+        QCOMPARE(seenLimit, 2);
+        QCOMPARE(seenSource, QStringLiteral("arcade.find"));
+        QCOMPARE(ranAction, QStringLiteral("open"));
+        s.stop();
+    }
+
+    // Link 1.4: shortcut.used reaches app.event subscribers with the shortcut's id.
+    void shortcutUsedEvent()
+    {
+        QTemporaryDir dir;
+        const Locations loc = Locations::under(dir.path());
+        Server s(QStringLiteral("arcade.qt"), QStringLiteral("1.4"), loc);
+        serve(s);
+        QString err;
+        QVERIFY2(s.start(&err), qPrintable(err));
+        std::atomic_bool subscribed{false};
+        bool ok = false;
+        QThread *t = QThread::create([&] {
+            Error e;
+            auto c = Client::connect(loc, QStringLiteral("arcade.qt"), QStringLiteral("arcade.tools"), QStringLiteral("1"), 1000, &e);
+            if (!c || !c->subscribe({QStringLiteral("app.event")}, &e)) return;
+            subscribed = true;
+            QJsonObject n;
+            while (c->nextNotification(&n, &e, 5000)) {
+                const QJsonObject p = n.value(QStringLiteral("params")).toObject();
+                if (p.value(QStringLiteral("event")).toString() == u"shortcut.used") {
+                    ok = p.value(QStringLiteral("data")).toObject().value(QStringLiteral("text")).toString() == u"open";
+                    return;
+                }
+            }
+        });
+        t->start();
+        QTRY_VERIFY_WITH_TIMEOUT(subscribed.load(), 5000);
+        s.publishShortcutUsed(QStringLiteral("open"));
+        QTRY_VERIFY_WITH_TIMEOUT(t->isFinished(), 10000);
+        delete t;
+        QVERIFY(ok);
+        s.stop();
+    }
+
     void wrongTokenIsDenied()
     {
         QTemporaryDir dir;

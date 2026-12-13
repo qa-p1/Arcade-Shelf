@@ -12,6 +12,7 @@
 #include <QThread>
 #include <QVariantList>
 #include <QWindow>
+#include <QElapsedTimer>
 
 namespace Shelf {
 // The QML root receives the one instance as `required property ShelfController shelf`.
@@ -35,6 +36,7 @@ class Controller : public QObject {
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY changed)
     Q_PROPERTY(QString shortcut READ shortcut WRITE setShortcut NOTIFY changed)
+    Q_PROPERTY(QString defaultShortcut READ defaultShortcut CONSTANT)
     Q_PROPERTY(QString shortcutWarning READ shortcutWarning NOTIFY changed)
     Q_PROPERTY(QString platformStatus READ platformStatus NOTIFY changed)
     Q_PROPERTY(QString dockEdge READ dockEdge NOTIFY changed)
@@ -87,7 +89,8 @@ public:
     QString filter() const { return m_filter; }
     QString message() const { return m_message; }
     QString theme() const { return m_settings["theme"].toString("system"); }
-    QString shortcut() const { return m_settings["shortcut"].toString("Ctrl+Alt+S"); }
+    QString defaultShortcut() const { return Store::defaultShortcut(); }
+    QString shortcut() const { return m_settings["shortcut"].toString(Store::PreviousDefaultShortcut); }
     QString shortcutWarning() const;
     QString platformStatus() const { return m_desktop.shortcutStatus(); }
     // Preserve the user's edge while the panel is open; only the compact tab
@@ -144,6 +147,12 @@ public:
     Q_INVOKABLE void openItem(QString id);
     Q_INVOKABLE void revealItem(QString id);
     Q_INVOKABLE void copySelected(QString mode = "content");
+    // The user's own word for an item (Link 1.4): typing it in the filter or in Find finds that item first.
+    Q_INVOKABLE QString aliasOf(QString id) const;
+    Q_INVOKABLE void setAlias(QString id, QString alias);
+    Q_INVOKABLE void clearLearned();
+    // The welcome and What's new cards go once dismissed.
+    Q_INVOKABLE void dismissIntro();
     Q_INVOKABLE void dragSelected();
     Q_INVOKABLE void reorderItem(QString id, QString beforeId);
     Q_INVOKABLE void createShelf(QString name, bool temporary = false);
@@ -163,6 +172,8 @@ public:
     Q_INVOKABLE void confirmPick();
     Q_INVOKABLE void cancelPick();
     Q_INVOKABLE void showSettings();
+    // Settings on its About page (the tray's Troubleshooting > About Arcade Shelf).
+    Q_INVOKABLE void showAbout();
     Q_INVOKABLE void newCollectionFromTray();
     Q_INVOKABLE void restart();
     Q_INVOKABLE void openLogsFolder();
@@ -193,9 +204,13 @@ signals:
     void newCollectionRequested();
     // Bring an already open Settings window to the front.
     void settingsRaiseRequested();
+    void settingsPageRequested(int page);
 
 private:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    void openObject(const QJsonObject &item);
+    void copyIds(const QStringList &ids, QString mode);
+    void recordUse(const QStringList &ids);
     void stageImage(QImage image);
     void prepareSelection();
     void saveSetting(QString key, QJsonValue value);
@@ -219,6 +234,9 @@ private:
     QWindow *m_window = nullptr;
     QString m_root, m_active, m_filter, m_message, m_anchor, m_dock;
     QJsonArray m_items, m_shelves;
+    // PERF-3: from the shortcut to the panel's first painted frame.
+    QElapsedTimer m_firstFrameClock;
+    QMetaObject::Connection m_frameConnection;
     // Qt Quick reference sequences can call the getter for every indexed read.
     // Keep the converted, filtered list shared until its actual inputs change.
     mutable QVariantList m_itemsCache;

@@ -32,7 +32,7 @@ Open the disk image and drag Arcade Shelf to Applications. If you run it from th
 
 Start Shelf from the app launcher or run `arcade-shelf`. A compact capsule appears. Click it to expand the active collection. You can start or toggle the resident app with `arcade-shelf --toggle`, open settings with `arcade-shelf --settings`, or add a path with `arcade-shelf --add /path/to/file`.
 
-The default global shortcut is **Ctrl+Alt+S**. You can change it from **Settings → Shortcuts**. Linux may ask you to approve the shortcut. If your desktop cannot bind it, the status message explains the available alternative.
+The default global shortcut is **Ctrl+Alt+S** (**Option+Command+S** on a new macOS install; an existing install keeps its shortcut). You can change it from **Settings → Shortcuts**. Linux may ask you to approve the shortcut. If your desktop cannot bind it, the status message explains the available alternative.
 
 ## Try this first
 

@@ -5,7 +5,11 @@
 #include "ArcadeInstall.h"
 #include "ArcadeTrayHost.h"
 
+#include <cmath>
+
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QtTest>
 #include <QTemporaryDir>
@@ -317,6 +321,208 @@ private slots:
                 if (event.value(QStringLiteral("excluded")).toBool() || (event.contains(QStringLiteral("linkEnabled")) && !event.value(QStringLiteral("linkEnabled")).toBool())) policy.setAllowed(now, false);
                 QCOMPARE(policy.state(), event.value(QStringLiteral("expect")).toString());
             }
+        }
+    }
+    // ---- Link 1.4: search providers, ranking, first frame --------------------
+    void search()
+    {
+        const QJsonObject v = load(QStringLiteral("search.json"));
+        const QJsonObject caps = v.value(QStringLiteral("caps")).toObject();
+        QCOMPARE(caps.value(QStringLiteral("defaultLimit")).toInt(), Search::DefaultLimit);
+        QCOMPARE(caps.value(QStringLiteral("maxLimit")).toInt(), Search::MaxLimit);
+        QCOMPARE(caps.value(QStringLiteral("providerBudgetMs")).toInt(), Search::ProviderBudgetMs);
+        QCOMPARE(caps.value(QStringLiteral("callerBudgetMs")).toInt(), Search::CallerBudgetMs);
+        QCOMPARE(caps.value(QStringLiteral("snapshotMaxItems")).toInt(), Search::SnapshotMaxItems);
+        QCOMPARE(qsizetype(caps.value(QStringLiteral("snapshotMaxBytes")).toInteger()), Search::SnapshotMaxBytes);
+        QCOMPARE(caps.value(QStringLiteral("snapshotSchema")).toInt(), Search::SnapshotSchema);
+
+        for (const auto &value : v.value(QStringLiteral("items")).toArray()) {
+            const QJsonObject c = value.toObject();
+            const QString name = c.value(QStringLiteral("name")).toString();
+            const QJsonObject parsed = Search::parseItem(c.value(QStringLiteral("item")));
+            if (c.value(QStringLiteral("expect")).isNull() || c.value(QStringLiteral("expect")).isUndefined()) {
+                QVERIFY2(parsed.isEmpty(), qPrintable(name));
+                continue;
+            }
+            QVERIFY2(parsed == c.value(QStringLiteral("expect")).toObject(),
+                     qPrintable(name + QStringLiteral(": ") + QString::fromUtf8(QJsonDocument(parsed).toJson(QJsonDocument::Compact))));
+            QCOMPARE(Search::defaultAction(parsed).value(QStringLiteral("id")).toString(), c.value(QStringLiteral("defaultAction")).toString());
+        }
+        for (const auto &value : v.value(QStringLiteral("provider")).toArray()) {
+            const QJsonObject c = value.toObject();
+            const QString name = c.value(QStringLiteral("name")).toString();
+            const QJsonObject parsed = Search::parseProvider(c.value(QStringLiteral("value")));
+            const QJsonValue expect = c.value(QStringLiteral("expect"));
+            if (expect.isObject()) QVERIFY2(parsed == expect.toObject(), qPrintable(name));
+            else QVERIFY2(parsed.isEmpty(), qPrintable(name));
+            QCOMPARE(!Search::providerProblem(c.value(QStringLiteral("value"))).isEmpty(), c.value(QStringLiteral("problem")).toBool(false));
+        }
+        for (const auto &value : v.value(QStringLiteral("limits")).toArray()) {
+            const QJsonObject c = value.toObject();
+            QCOMPARE(Search::effectiveLimit(c.value(QStringLiteral("limit"))), c.value(QStringLiteral("effective")).toInt());
+        }
+        for (const auto &value : v.value(QStringLiteral("run")).toArray()) {
+            const QJsonObject c = value.toObject();
+            const QString name = c.value(QStringLiteral("name")).toString();
+            const QJsonObject r = Search::runRequest(c.value(QStringLiteral("params")).toObject());
+            const QJsonValue expect = c.value(QStringLiteral("expect"));
+            if (!expect.isObject()) {
+                QVERIFY2(r.isEmpty(), qPrintable(name));
+                continue;
+            }
+            const QJsonObject ctx = r.value(QStringLiteral("context")).toObject();
+            const QJsonObject got{{QStringLiteral("item"), r.value(QStringLiteral("item"))},
+                                  {QStringLiteral("action"), r.value(QStringLiteral("action"))},
+                                  {QStringLiteral("source"), ctx.value(QStringLiteral("source"))},
+                                  {QStringLiteral("interactive"), ctx.value(QStringLiteral("interactive"))},
+                                  {QStringLiteral("reason"), ctx.value(QStringLiteral("reason"))}};
+            QVERIFY2(got == expect.toObject(), qPrintable(name + QStringLiteral(": ") + QString::fromUtf8(QJsonDocument(got).toJson(QJsonDocument::Compact))));
+        }
+        for (const auto &value : v.value(QStringLiteral("merge")).toArray()) {
+            const QJsonObject c = value.toObject();
+            QList<QJsonObject> rows;
+            for (const auto &row : c.value(QStringLiteral("rows")).toArray()) {
+                const QJsonObject o = row.toObject();
+                rows << QJsonObject{{QStringLiteral("app"), o.value(QStringLiteral("app"))},
+                                    {QStringLiteral("item"), Search::parseItem(o.value(QStringLiteral("item")))}};
+            }
+            QJsonArray got;
+            for (const QJsonObject &m : Search::merge(rows)) {
+                QJsonArray others;
+                for (const auto &other : m.value(QStringLiteral("others")).toArray()) {
+                    const QJsonObject o = other.toObject();
+                    others.append(QJsonObject{{QStringLiteral("app"), o.value(QStringLiteral("app"))},
+                                              {QStringLiteral("item"), o.value(QStringLiteral("item"))},
+                                              {QStringLiteral("action"), o.value(QStringLiteral("action")).toObject().value(QStringLiteral("id"))}});
+                }
+                got.append(QJsonObject{{QStringLiteral("app"), m.value(QStringLiteral("app"))},
+                                       {QStringLiteral("id"), m.value(QStringLiteral("item")).toObject().value(QStringLiteral("id"))},
+                                       {QStringLiteral("others"), others}});
+            }
+            QVERIFY2(got == c.value(QStringLiteral("expect")).toArray(),
+                     qPrintable(c.value(QStringLiteral("name")).toString() + QStringLiteral(": ") + QString::fromUtf8(QJsonDocument(got).toJson(QJsonDocument::Compact))));
+        }
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const Locations loc = Locations::under(root.path());
+        for (const auto &value : v.value(QStringLiteral("snapshots")).toArray()) {
+            const QJsonObject c = value.toObject();
+            const QString name = c.value(QStringLiteral("name")).toString();
+            const QString dir = Search::snapshotDir(loc);
+            QCOMPARE(QFileInfo(dir).fileName(), caps.value(QStringLiteral("snapshotDir")).toString());
+            QDir().mkpath(dir);
+            const QString file = c.value(QStringLiteral("file")).toString();
+            QFile f(dir + QLatin1Char('/') + file);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QJsonDocument(c.value(QStringLiteral("document")).toObject()).toJson(QJsonDocument::Compact));
+            f.close();
+            QString app = file;
+            app.chop(5); // ".json"
+            const QJsonObject snap = Search::readSnapshot(loc, app);
+            const QJsonValue expect = c.value(QStringLiteral("expectItems"));
+            if (!expect.isArray()) {
+                QVERIFY2(snap.isEmpty(), qPrintable(name));
+                continue;
+            }
+            QJsonArray ids;
+            for (const auto &item : snap.value(QStringLiteral("items")).toArray()) ids.append(item.toObject().value(QStringLiteral("id")));
+            QVERIFY2(ids == expect.toArray(), qPrintable(name));
+        }
+        for (const auto &value : v.value(QStringLiteral("errors")).toArray()) {
+            const QJsonObject c = value.toObject();
+            const Error e = Error::fromJson(c.value(QStringLiteral("wire")).toObject());
+            QVERIFY(e.isNotFound());
+        }
+    }
+
+    void searchSnapshotWrite()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const Locations loc = Locations::under(root.path());
+        const QJsonArray items{QJsonObject{{QStringLiteral("id"), QStringLiteral("firefox")},
+                                           {QStringLiteral("title"), QStringLiteral("Firefox")},
+                                           {QStringLiteral("kind"), QStringLiteral("app")},
+                                           {QStringLiteral("actions"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("open")},
+                                                                                              {QStringLiteral("title"), QStringLiteral("Open")}}}}}};
+        bool changed = false;
+        QVERIFY(Search::writeSnapshot(loc, QStringLiteral("arcade.control"), items, &changed));
+        QVERIFY(changed);
+        QVERIFY(Search::writeSnapshot(loc, QStringLiteral("arcade.control"), items, &changed));
+        QVERIFY(!changed); // same content: not rewritten
+        const QJsonObject snap = Search::readSnapshot(loc, QStringLiteral("arcade.control"));
+        QCOMPARE(snap.value(QStringLiteral("items")).toArray().size(), 1);
+        QVERIFY(Search::removeSnapshot(loc, QStringLiteral("arcade.control")));
+        QVERIFY(Search::readSnapshot(loc, QStringLiteral("arcade.control")).isEmpty());
+    }
+
+    void rank()
+    {
+        const QJsonObject v = load(QStringLiteral("rank.json"));
+        const auto strings = [](const QJsonValue &value) {
+            QStringList out;
+            for (const auto &s : value.toArray()) out << s.toString();
+            return out;
+        };
+        for (const auto &value : v.value(QStringLiteral("normalize")).toArray()) {
+            const QJsonObject c = value.toObject();
+            QCOMPARE(Rank::normalize(c.value(QStringLiteral("in")).toString()), c.value(QStringLiteral("out")).toString());
+        }
+        for (const auto &value : v.value(QStringLiteral("tiers")).toArray()) {
+            const QJsonObject c = value.toObject();
+            const QJsonObject cand = c.value(QStringLiteral("candidate")).toObject();
+            Rank::Candidate candidate;
+            candidate.title = cand.value(QStringLiteral("title")).toString();
+            candidate.keywords = strings(cand.value(QStringLiteral("keywords")));
+            candidate.aliases = strings(cand.value(QStringLiteral("aliases")));
+            const QString got = Rank::tier(c.value(QStringLiteral("query")).toString(), candidate);
+            QCOMPARE(got, c.value(QStringLiteral("tier")).toString()); // null reads as empty: no match
+        }
+        for (const auto &value : v.value(QStringLiteral("order")).toArray()) {
+            const QJsonObject c = value.toObject();
+            const QJsonArray cands = c.value(QStringLiteral("candidates")).toArray();
+            QList<Rank::Candidate> list;
+            for (const auto &cv : cands) {
+                const QJsonObject o = cv.toObject();
+                Rank::Candidate candidate;
+                candidate.title = o.value(QStringLiteral("title")).toString();
+                candidate.keywords = strings(o.value(QStringLiteral("keywords")));
+                candidate.aliases = strings(o.value(QStringLiteral("aliases")));
+                candidate.score = o.value(QStringLiteral("score")).toInt(0);
+                candidate.frecency = o.value(QStringLiteral("frecency")).toDouble(0);
+                list << candidate;
+            }
+            QStringList got;
+            for (int i : Rank::order(c.value(QStringLiteral("query")).toString(), list))
+                got << cands.at(i).toObject().value(QStringLiteral("id")).toString();
+            QCOMPARE(got, strings(c.value(QStringLiteral("expect"))));
+        }
+        const QJsonObject f = v.value(QStringLiteral("frecency")).toObject();
+        QCOMPARE(f.value(QStringLiteral("halfLifeDays")).toDouble(), Rank::DefaultHalfLifeDays);
+        QCOMPARE(f.value(QStringLiteral("maxScore")).toDouble(), Rank::MaxScore);
+        QCOMPARE(f.value(QStringLiteral("maxEntries")).toInt(), Rank::MaxEntries);
+        for (const auto &value : f.value(QStringLiteral("cases")).toArray()) {
+            const QJsonObject c = value.toObject();
+            Rank::Frecency store;
+            for (const auto &t : c.value(QStringLiteral("uses")).toArray()) store.record(QStringLiteral("k"), t.toInteger());
+            const double got = store.value(QStringLiteral("k"), c.value(QStringLiteral("at")).toInteger());
+            const double want = c.value(QStringLiteral("value")).toDouble();
+            QVERIFY2(std::abs(got - want) <= 1e-9 * qMax(1.0, std::abs(want)),
+                     qPrintable(c.value(QStringLiteral("name")).toString() + QStringLiteral(": %1 vs %2").arg(got).arg(want)));
+        }
+    }
+
+    void firstFrame()
+    {
+        const QJsonObject v = load(QStringLiteral("first-frame.json"));
+        QCOMPARE(v.value(QStringLiteral("budgetMs")).toInt(), FirstFrameStats::BudgetMs);
+        QCOMPARE(v.value(QStringLiteral("window")).toInt(), FirstFrameStats::Window);
+        for (const auto &value : v.value(QStringLiteral("cases")).toArray()) {
+            const QJsonObject c = value.toObject();
+            FirstFrameStats s;
+            for (const auto &ms : c.value(QStringLiteral("samples")).toArray()) s.record(ms.toInt());
+            QVERIFY2(s.toJson() == c.value(QStringLiteral("expect")).toObject(),
+                     qPrintable(QString::fromUtf8(QJsonDocument(s.toJson()).toJson(QJsonDocument::Compact))));
         }
     }
 };

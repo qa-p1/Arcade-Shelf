@@ -35,3 +35,7 @@ Use a compatible Shelf action from a Wheel slot. Wheel can open Shelf or refer t
 ## Arcade Tools
 
 Tools can install, update or remove Shelf from its **Apps** tab. When Tools is running, it can host Shelf's tray controls inside the shared Arcade tray icon; Shelf keeps its own tray icon when Tools is closed.
+
+## Find and Send to Shelf
+
+With Connected apps on, Arcade Find lists your Shelf items beside its files when you type (an empty search lists nothing). Choosing one opens or copies it, or removes it from Shelf; Shelf looks the item up again and never trusts the copy Find holds. Other Arcade apps' result cards offer **Send to Shelf** (key **S**) to keep a capture or a job's output for later in Shelf's current collection.

@@ -42,7 +42,7 @@ namespace ArcadeLink {
 
 QList<int> supportedProtocols() { return {1}; }
 
-QStringList Ids::apps() { return {Box, Lens, Look, Wheel, Clipboard, Shelf, Find}; }
+QStringList Ids::apps() { return {Box, Lens, Look, Wheel, Clipboard, Shelf, Find, Control}; }
 
 QString appName(const QString &id)
 {
@@ -54,6 +54,7 @@ QString appName(const QString &id)
     if (id == Ids::Tools) return QStringLiteral("Arcade Tools");
     if (id == Ids::Shelf) return QStringLiteral("Arcade Shelf");
     if (id == Ids::Find) return QStringLiteral("Arcade Find");
+    if (id == Ids::Control) return QStringLiteral("Arcade Control");
     return id;
 }
 
@@ -67,6 +68,7 @@ QString appPitch(const QString &id)
     if (id == Ids::Tools) return QStringLiteral("The optional home for the Arcade apps.");
     if (id == Ids::Shelf) return QStringLiteral("A floating workspace for desktop content.");
     if (id == Ids::Find) return QStringLiteral("Press a shortcut, type, and any file or folder shows up.");
+    if (id == Ids::Control) return QStringLiteral("Apps, processes, startup, storage and system info, one shortcut away.");
     return {};
 }
 
@@ -93,6 +95,18 @@ QString peerDescription(const QString &app, const QString &peer)
         {QStringLiteral("arcade.lens>arcade.find"), QStringLiteral("Search your files for selected text.")},
         {QStringLiteral("arcade.lens>arcade.wheel"), QStringLiteral("Add a selected link or file to the wheel.")},
         {QStringLiteral("arcade.lens>arcade.tools"), QStringLiteral("Manage Lens's updates and shortcuts.")},
+        {QStringLiteral("arcade.lens>arcade.control"), QStringLiteral("Find a selected app or process name in Control.")},
+        {QStringLiteral("arcade.control>arcade.box"), QStringLiteral("Start Box Flows when apps are installed, removed or updated.")},
+        {QStringLiteral("arcade.control>arcade.lens"), QStringLiteral("Look up a selected app or process in Control.")},
+        {QStringLiteral("arcade.control>arcade.look"), QStringLiteral("Preview the largest files Storage finds.")},
+        {QStringLiteral("arcade.control>arcade.wheel"), QStringLiteral("Open your apps or what's running from the wheel.")},
+        {QStringLiteral("arcade.control>arcade.clipboard"), QStringLiteral("Copy process and system details to your history.")},
+        {QStringLiteral("arcade.control>arcade.shelf"), QStringLiteral("Keep large files from Storage on a shelf.")},
+        {QStringLiteral("arcade.control>arcade.find"), QStringLiteral("Show a folder's size from your search.")},
+        {QStringLiteral("arcade.control>arcade.tools"), QStringLiteral("Hand Arcade apps' installs and removals to Tools.")},
+        {QStringLiteral("arcade.box>arcade.control"), QStringLiteral("Open processes, system information and folder sizes in Control.")},
+        {QStringLiteral("arcade.find>arcade.control"), QStringLiteral("See how much space a folder from your search takes.")},
+        {QStringLiteral("arcade.tools>arcade.control"), QStringLiteral("Manage Control's updates and shortcuts.")},
     };
     return pairs.value(app + QLatin1Char('>') + peer, appPitch(peer));
 }
@@ -106,6 +120,7 @@ QString releasesUrl(const QString &id)
     if (id == Ids::Clipboard) return QStringLiteral("https://github.com/qa-p1/Arcade-clipboard/releases");
     if (id == Ids::Shelf) return QStringLiteral("https://github.com/qa-p1/Arcade-Shelf/releases");
     if (id == Ids::Find) return QStringLiteral("https://github.com/qa-p1/Arcade-Find/releases");
+    if (id == Ids::Control) return QStringLiteral("https://github.com/qa-p1/Arcade-control/releases");
     return QStringLiteral("https://github.com/qa-p1/Arcade-tools/releases");
 }
 
@@ -439,7 +454,7 @@ static const QStringList &knownCodes()
     static const QStringList codes{
         QStringLiteral("not_installed"), QStringLiteral("not_running"), QStringLiteral("launch_failed"), QStringLiteral("timeout"),
         QStringLiteral("unsupported_input"), QStringLiteral("unavailable"), QStringLiteral("too_large"), QStringLiteral("denied"),
-        QStringLiteral("busy"), QStringLiteral("cancelled"), QStringLiteral("version_mismatch"), QStringLiteral("unsupported"), QStringLiteral("internal")};
+        QStringLiteral("busy"), QStringLiteral("cancelled"), QStringLiteral("version_mismatch"), QStringLiteral("unsupported"), QStringLiteral("not_found"), QStringLiteral("internal")};
     return codes;
 }
 
@@ -469,6 +484,11 @@ bool Error::isUnsupported() const
     return code == u"unsupported" || (code == u"internal" && (reason == u"unsupported_method" || message.startsWith(u"unknown method")));
 }
 
+bool Error::isNotFound() const
+{
+    return code == u"not_found" || (code == u"internal" && reason == u"not_found");
+}
+
 QString Error::userMessage(const QString &app) const { return standardMessage(code, app, reason, limit); }
 
 QString formatLimit(qint64 bytes)
@@ -493,6 +513,8 @@ QString standardMessage(const QString &codeIn, const QString &app, const QString
     const QString reason = reasonIn.trimmed();
     if (codeIn == u"unsupported" || (code == u"internal" && reason == u"unsupported_method"))
         return QStringLiteral("%1 doesn't support this method.").arg(app);
+    if (code == u"not_found" || (code == u"internal" && reason == u"not_found"))
+        return QStringLiteral("%1 no longer has this item.").arg(app);
     if (code == u"not_installed") return QStringLiteral("%1 isn't installed.").arg(app);
     if (code == u"not_running") return QStringLiteral("%1 isn't running.").arg(app);
     if (code == u"launch_failed") return QStringLiteral("%1 didn't start.").arg(app);
@@ -1260,6 +1282,7 @@ struct Responder::State {
     bool answered = false;
     bool finished = false;
     std::function<void()> onDone;
+    std::function<QJsonObject(const QJsonObject &)> filter; // applied to done()'s result (search.query caps)
     ~State()
     {
         if (!answered && socket) socket->write(errorLine(requestId, Error::make(QStringLiteral("internal"), QStringLiteral("no answer"))));
@@ -1278,7 +1301,7 @@ void Responder::done(const QJsonObject &result) const
 {
     if (!d || d->answered) return;
     d->answered = true;
-    if (d->socket) d->socket->write(responseLine(d->requestId, result));
+    if (d->socket) d->socket->write(responseLine(d->requestId, d->filter ? d->filter(result) : result));
     if (d->onDone) d->onDone();
 }
 
@@ -1425,6 +1448,8 @@ QStringList Server::methods() const
     if (shortcutsSet) out << QStringLiteral("app.shortcuts.set");
     if (settingsExport) out << QStringLiteral("app.settings.export");
     if (settingsImport) out << QStringLiteral("app.settings.import");
+    if (searchQuery) out << QStringLiteral("search.query");
+    if (searchRun) out << QStringLiteral("search.run");
     return out;
 }
 
@@ -1440,6 +1465,11 @@ void Server::publishEvent(const QString &event, const QJsonObject &data)
     const QByteArray n = notificationLine(QStringLiteral("app.event"), {{QStringLiteral("app"), m_appId}, {QStringLiteral("event"), event}, {QStringLiteral("data"), data}});
     for (auto it = m_topics.cbegin(); it != m_topics.cend(); ++it)
         if (it.value().contains(QStringLiteral("app.event")) || it.value().contains(QStringLiteral("*"))) it.key()->write(n);
+}
+
+void Server::publishShortcutUsed(const QString &shortcutId)
+{
+    publishEvent(QStringLiteral("shortcut.used"), QJsonObject{{QStringLiteral("text"), shortcutId}});
 }
 
 void Server::notifyChanged()
@@ -1601,6 +1631,8 @@ void Server::handle(QLocalSocket *socket, const QJsonObject &m)
         else if (method == u"app.shortcuts.set") handler = shortcutsSet;
         else if (method == u"app.settings.export") handler = settingsExport;
         else if (method == u"app.settings.import") handler = settingsImport;
+        else if (method == u"search.query") handler = searchQuery;
+        else if (method == u"search.run") handler = searchRun;
         if (!handler) {
             socket->write(errorLine(id, Error::make(QStringLiteral("unsupported"), QStringLiteral("unknown method %1").arg(method), QStringLiteral("unsupported_method"))));
             return;
@@ -1655,12 +1687,44 @@ void Server::handle(QLocalSocket *socket, const QJsonObject &m)
                 return;
             }
         }
+        int searchLimit = Search::DefaultLimit;
+        if (method == u"search.query") {
+            const QJsonValue limit = params.value(QStringLiteral("limit"));
+            const bool limitOk = limit.isUndefined() || limit.isNull() ||
+                                 (limit.isDouble() && limit.toDouble() >= 0 && std::floor(limit.toDouble()) == limit.toDouble());
+            if (!params.value(QStringLiteral("query")).isString() || !limitOk) {
+                deny(QStringLiteral("invalid_params"));
+                return;
+            }
+            searchLimit = Search::effectiveLimit(limit);
+            validated = QJsonObject{
+                {QStringLiteral("query"), params.value(QStringLiteral("query")).toString()},
+                {QStringLiteral("limit"), searchLimit},
+                {QStringLiteral("context"),
+                 QJsonObject{{QStringLiteral("source"),
+                              params.value(QStringLiteral("context")).toObject().value(QStringLiteral("source")).toString()}}}};
+        }
+        if (method == u"search.run") {
+            validated = Search::runRequest(params);
+            if (validated.isEmpty()) {
+                deny(QStringLiteral("invalid_params"));
+                return;
+            }
+        }
         Responder r;
         r.d = std::make_shared<Responder::State>();
         r.d->server = this;
         r.d->socket = socket;
         r.d->requestId = id;
         r.d->peerId = socket->property("arcadePeer").toString();
+        if (method == u"search.query")
+            r.d->filter = [searchLimit](const QJsonObject &result) {
+                QJsonArray items = Search::parseItems(result.value(QStringLiteral("items")));
+                while (items.size() > searchLimit) items.removeLast();
+                QJsonObject out = result;
+                out.insert(QStringLiteral("items"), items);
+                return out;
+            };
         if (method == u"app.menu.invoke") r.d->onDone = [server = QPointer<Server>(this)] { if (server) server->notifyMenuChanged(); };
         handler(validated, r);
     }
@@ -1689,6 +1753,28 @@ QJsonArray Client::settingsExport(Error *error) { return call(QStringLiteral("ap
 QJsonObject Client::settingsImport(const QJsonArray &inputs, Error *error)
 {
     return call(QStringLiteral("app.settings.import"), {{QStringLiteral("inputs"), inputs}}, error).toObject();
+}
+QJsonArray Client::searchQuery(const QString &query, const QString &source, int limit, int budgetMs, Error *error)
+{
+    QJsonObject params{{QStringLiteral("query"), query}, {QStringLiteral("context"), QJsonObject{{QStringLiteral("source"), source}}}};
+    if (limit >= 0) params.insert(QStringLiteral("limit"), limit);
+    Error local;
+    const QJsonValue r = call(QStringLiteral("search.query"), params, &local, qMax(1, budgetMs));
+    if (error) *error = local;
+    if (local.isError()) return {};
+    QJsonArray items = Search::parseItems(r.toObject().value(QStringLiteral("items")));
+    const int keep = Search::effectiveLimit(limit >= 0 ? QJsonValue(limit) : QJsonValue());
+    while (items.size() > keep) items.removeLast();
+    return items;
+}
+QJsonObject Client::searchRun(const QJsonValue &item, const QString &action, const QString &source, Error *error)
+{
+    const QJsonObject params{{QStringLiteral("item"), item},
+                             {QStringLiteral("action"), action},
+                             {QStringLiteral("context"), QJsonObject{{QStringLiteral("source"), source},
+                                                                     {QStringLiteral("interactive"), true},
+                                                                     {QStringLiteral("reason"), QStringLiteral("user-pick")}}}};
+    return call(QStringLiteral("search.run"), params, error).toObject();
 }
 bool Client::subscribe(const QStringList &topics, Error *error)
 {
@@ -1992,6 +2078,450 @@ QString appState(const Locations &locations, const Registry &registry, const QSt
         return QStringLiteral("Running");
     }
     return QStringLiteral("Installed");
+}
+
+// ---- Search providers (Link 1.4, SPEC §4.5) --------------------------------
+
+namespace Search {
+
+static QString trimmedString(const QJsonValue &v) { return v.isString() ? v.toString().trimmed() : QString(); }
+
+static QJsonArray stringList(const QJsonValue &v)
+{
+    QJsonArray out;
+    for (const auto &x : v.toArray()) {
+        const QString s = trimmedString(x);
+        if (!s.isEmpty()) out.append(s);
+    }
+    return out;
+}
+
+static bool isAbsoluteAnywhere(const QString &p)
+{
+    if (p.startsWith(QLatin1Char('/')) || p.startsWith(QStringLiteral("\\\\"))) return true;
+    return p.size() > 2 && p.at(0).isLetter() && p.at(0).unicode() < 128 && p.at(1) == QLatin1Char(':') &&
+           (p.at(2) == QLatin1Char('\\') || p.at(2) == QLatin1Char('/'));
+}
+
+static QJsonObject parseAction(const QJsonValue &value)
+{
+    if (!value.isObject()) return {};
+    const QJsonObject o = value.toObject();
+    const QString id = trimmedString(o.value(QStringLiteral("id")));
+    const QString title = trimmedString(o.value(QStringLiteral("title")));
+    if (id.isEmpty() || title.isEmpty()) return {};
+    QJsonObject out{{QStringLiteral("id"), id}, {QStringLiteral("title"), title}};
+    if (o.value(QStringLiteral("default")).toBool(false)) out.insert(QStringLiteral("default"), true);
+    const QJsonArray effects = stringList(o.value(QStringLiteral("effects")));
+    if (!effects.isEmpty()) out.insert(QStringLiteral("effects"), effects);
+    return out;
+}
+
+QJsonObject parseItem(const QJsonValue &value)
+{
+    if (!value.isObject()) return {};
+    const QJsonObject o = value.toObject();
+    const QString id = trimmedString(o.value(QStringLiteral("id")));
+    const QString title = trimmedString(o.value(QStringLiteral("title")));
+    const QString kind = trimmedString(o.value(QStringLiteral("kind")));
+    if (id.isEmpty() || title.isEmpty() || kind.isEmpty() || !o.value(QStringLiteral("actions")).isArray()) return {};
+    QJsonArray actions;
+    for (const auto &a : o.value(QStringLiteral("actions")).toArray()) {
+        const QJsonObject action = parseAction(a);
+        if (!action.isEmpty()) actions.append(action);
+    }
+    if (actions.isEmpty()) return {};
+    QJsonObject out{{QStringLiteral("id"), id}, {QStringLiteral("title"), title}, {QStringLiteral("kind"), kind},
+                    {QStringLiteral("actions"), actions}};
+    const QString subtitle = trimmedString(o.value(QStringLiteral("subtitle")));
+    if (!subtitle.isEmpty()) out.insert(QStringLiteral("subtitle"), subtitle);
+    const QString icon = trimmedString(o.value(QStringLiteral("icon")));
+    if (!icon.isEmpty() && isAbsoluteAnywhere(icon)) out.insert(QStringLiteral("icon"), icon);
+    for (const auto *key : {"keywords", "aliases"}) {
+        const QJsonArray list = stringList(o.value(QLatin1String(key)));
+        if (!list.isEmpty()) out.insert(QLatin1String(key), list);
+    }
+    const QString mergeKey = trimmedString(o.value(QStringLiteral("mergeKey")));
+    if (!mergeKey.isEmpty()) out.insert(QStringLiteral("mergeKey"), mergeKey);
+    const QJsonValue score = o.value(QStringLiteral("score"));
+    if (score.isDouble() && score.toDouble() >= 0 && score.toDouble() <= 100 && std::floor(score.toDouble()) == score.toDouble())
+        out.insert(QStringLiteral("score"), int(score.toDouble()));
+    return out;
+}
+
+QJsonArray parseItems(const QJsonValue &value)
+{
+    QJsonArray out;
+    for (const auto &v : value.toArray()) {
+        const QJsonObject item = parseItem(v);
+        if (!item.isEmpty()) out.append(item);
+    }
+    return out;
+}
+
+QJsonObject defaultAction(const QJsonObject &item)
+{
+    const QJsonArray actions = item.value(QStringLiteral("actions")).toArray();
+    for (const auto &a : actions)
+        if (a.toObject().value(QStringLiteral("default")).toBool()) return a.toObject();
+    return actions.isEmpty() ? QJsonObject() : actions.first().toObject();
+}
+
+QJsonObject parseProvider(const QJsonValue &value)
+{
+    if (!value.isObject()) return {};
+    const QJsonObject o = value.toObject();
+    const QString mode = o.value(QStringLiteral("mode")).toString();
+    const QString title = trimmedString(o.value(QStringLiteral("title")));
+    if ((mode != u"live" && mode != u"snapshot") || title.isEmpty()) return {};
+    QJsonObject out{{QStringLiteral("mode"), mode}, {QStringLiteral("title"), title}};
+    const QJsonArray kinds = stringList(o.value(QStringLiteral("kinds")));
+    if (!kinds.isEmpty()) out.insert(QStringLiteral("kinds"), kinds);
+    return out;
+}
+
+QString providerProblem(const QJsonValue &value)
+{
+    if (!value.isObject()) return QStringLiteral("`search` is not an object");
+    const QJsonObject o = value.toObject();
+    const QJsonValue mode = o.value(QStringLiteral("mode"));
+    if (!mode.isString()) return QStringLiteral("`search.mode` is missing");
+    if (mode.toString() != u"live" && mode.toString() != u"snapshot")
+        return QStringLiteral("`search.mode` is \"%1\", not \"live\" or \"snapshot\"").arg(mode.toString());
+    if (trimmedString(o.value(QStringLiteral("title"))).isEmpty()) return QStringLiteral("`search.title` is missing or empty");
+    if (o.contains(QStringLiteral("kinds"))) {
+        bool ok = o.value(QStringLiteral("kinds")).isArray();
+        for (const auto &k : o.value(QStringLiteral("kinds")).toArray()) ok = ok && k.isString();
+        if (!ok) return QStringLiteral("`search.kinds` is not a list of strings");
+    }
+    return {};
+}
+
+int effectiveLimit(const QJsonValue &limit)
+{
+    if (!limit.isDouble()) return DefaultLimit;
+    const double l = limit.toDouble();
+    if (l < 1) return 1;
+    return l > MaxLimit ? MaxLimit : int(l);
+}
+
+QJsonObject runRequest(const QJsonObject &params)
+{
+    const QJsonValue item = params.value(QStringLiteral("item"));
+    QString id;
+    if (item.isString()) id = item.toString().trimmed();
+    else if (item.isObject() && item.toObject().value(QStringLiteral("id")).isString())
+        id = item.toObject().value(QStringLiteral("id")).toString().trimmed();
+    const QJsonValue actionValue = params.value(QStringLiteral("action"));
+    const QString action = actionValue.isString() ? actionValue.toString().trimmed() : QString();
+    if (id.isEmpty() || action.isEmpty()) return {};
+    // Like serde: a context with a wrongly typed field reads as the default context.
+    QJsonObject context{{QStringLiteral("source"), QString()}, {QStringLiteral("interactive"), true},
+                        {QStringLiteral("reason"), QStringLiteral("user-pick")}};
+    const QJsonValue c = params.value(QStringLiteral("context"));
+    if (c.isObject()) {
+        const QJsonObject co = c.toObject();
+        const auto typed = [&](const char *key, bool (QJsonValue::*is)() const) {
+            const QJsonValue v = co.value(QLatin1String(key));
+            return v.isUndefined() || (v.*is)();
+        };
+        if (typed("source", &QJsonValue::isString) && typed("interactive", &QJsonValue::isBool) && typed("reason", &QJsonValue::isString))
+            for (const auto *key : {"source", "interactive", "reason"})
+                if (co.contains(QLatin1String(key))) context.insert(QLatin1String(key), co.value(QLatin1String(key)));
+    }
+    return QJsonObject{{QStringLiteral("item"), id}, {QStringLiteral("action"), action}, {QStringLiteral("context"), context}};
+}
+
+QList<QJsonObject> merge(const QList<QJsonObject> &rows)
+{
+    QList<QJsonObject> out;
+    QHash<QString, qsizetype> byKey;
+    const auto othersOf = [](const QString &app, const QJsonObject &item) {
+        QJsonArray list;
+        for (const auto &a : item.value(QStringLiteral("actions")).toArray())
+            list.append(QJsonObject{{QStringLiteral("app"), app}, {QStringLiteral("item"), item.value(QStringLiteral("id"))},
+                                    {QStringLiteral("action"), a}});
+        return list;
+    };
+    for (const QJsonObject &row : rows) {
+        const QString app = row.value(QStringLiteral("app")).toString();
+        const QJsonObject item = row.value(QStringLiteral("item")).toObject();
+        const QString key = item.value(QStringLiteral("mergeKey")).toString();
+        if (key.isEmpty() || !byKey.contains(key)) {
+            if (!key.isEmpty()) byKey.insert(key, out.size());
+            out.append(QJsonObject{{QStringLiteral("app"), app}, {QStringLiteral("item"), item}, {QStringLiteral("others"), QJsonArray()}});
+            continue;
+        }
+        QJsonObject &slot = out[byKey.value(key)];
+        const QJsonObject owner = slot.value(QStringLiteral("item")).toObject();
+        QJsonArray others = slot.value(QStringLiteral("others")).toArray();
+        if (item.value(QStringLiteral("score")).toInt(0) > owner.value(QStringLiteral("score")).toInt(0)) {
+            QJsonArray next = othersOf(slot.value(QStringLiteral("app")).toString(), owner);
+            for (const auto &o : others) next.append(o);
+            slot.insert(QStringLiteral("app"), app);
+            slot.insert(QStringLiteral("item"), item);
+            slot.insert(QStringLiteral("others"), next);
+        } else {
+            for (const auto &o : othersOf(app, item)) others.append(o);
+            slot.insert(QStringLiteral("others"), others);
+        }
+    }
+    return out;
+}
+
+QString snapshotDir(const Locations &locations) { return besideRegistry(locations.registry, QStringLiteral("search")); }
+
+QString snapshotPath(const Locations &locations, const QString &app)
+{
+    return QDir(snapshotDir(locations)).filePath(app + QStringLiteral(".json"));
+}
+
+static QByteArray renderSnapshot(const QString &app, const QJsonArray &items, const QString &writtenAt)
+{
+    const QJsonObject doc{{QStringLiteral("schema"), SnapshotSchema}, {QStringLiteral("app"), app},
+                          {QStringLiteral("writtenAt"), writtenAt}, {QStringLiteral("items"), items}};
+    return QJsonDocument(doc).toJson(QJsonDocument::Compact);
+}
+
+QByteArray snapshotDocument(const QString &app, const QJsonArray &items, const QString &writtenAt)
+{
+    QJsonArray kept;
+    for (const auto &v : items) {
+        if (kept.size() >= SnapshotMaxItems) break;
+        const QJsonObject item = parseItem(v);
+        if (!item.isEmpty()) kept.append(item);
+    }
+    QByteArray text = renderSnapshot(app, kept, writtenAt);
+    if (text.size() > SnapshotMaxBytes) {
+        // Keep the items that fit, in order, then trim the last few exactly.
+        qsizetype total = renderSnapshot(app, {}, writtenAt).size();
+        QJsonArray fit;
+        for (const auto &v : kept) {
+            const qsizetype size = QJsonDocument(v.toObject()).toJson(QJsonDocument::Compact).size() + 1;
+            if (total + size > SnapshotMaxBytes) break;
+            total += size;
+            fit.append(v);
+        }
+        text = renderSnapshot(app, fit, writtenAt);
+        while (text.size() > SnapshotMaxBytes && !fit.isEmpty()) {
+            fit.removeLast();
+            text = renderSnapshot(app, fit, writtenAt);
+        }
+    }
+    return text;
+}
+
+QJsonObject parseSnapshot(const QByteArray &json)
+{
+    if (json.size() > SnapshotMaxBytes) return {};
+    const QJsonObject o = QJsonDocument::fromJson(json).object();
+    const QJsonValue schema = o.value(QStringLiteral("schema"));
+    if (!schema.isDouble() || schema.toDouble() < 1 || !o.value(QStringLiteral("app")).isString() ||
+        !o.value(QStringLiteral("items")).isArray())
+        return {};
+    QJsonArray items = parseItems(o.value(QStringLiteral("items")));
+    while (items.size() > SnapshotMaxItems) items.removeLast();
+    return QJsonObject{{QStringLiteral("schema"), schema}, {QStringLiteral("app"), o.value(QStringLiteral("app"))},
+                       {QStringLiteral("writtenAt"), o.value(QStringLiteral("writtenAt")).toString()}, {QStringLiteral("items"), items}};
+}
+
+QJsonObject readSnapshot(const Locations &locations, const QString &app)
+{
+    QFile f(snapshotPath(locations, app));
+    if (f.size() > SnapshotMaxBytes || !f.open(QIODevice::ReadOnly)) return {};
+    const QJsonObject s = parseSnapshot(f.readAll());
+    return s.value(QStringLiteral("app")).toString() == app ? s : QJsonObject();
+}
+
+bool writeSnapshot(const Locations &locations, const QString &app, const QJsonArray &items, bool *changed, QString *error)
+{
+    if (changed) *changed = false;
+    const QJsonArray fresh = parseSnapshot(snapshotDocument(app, items, {})).value(QStringLiteral("items")).toArray();
+    const QJsonObject old = readSnapshot(locations, app);
+    if (!old.isEmpty() && old.value(QStringLiteral("schema")).toInt() == SnapshotSchema && old.value(QStringLiteral("items")).toArray() == fresh)
+        return true;
+    const QString path = snapshotPath(locations, app);
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly) || f.write(snapshotDocument(app, items, nowRfc3339())) < 0 || !f.commit()) {
+        if (error) *error = f.errorString();
+        return false;
+    }
+    if (changed) *changed = true;
+    return true;
+}
+
+bool removeSnapshot(const Locations &locations, const QString &app)
+{
+    const QString path = snapshotPath(locations, app);
+    return !QFileInfo::exists(path) || QFile::remove(path);
+}
+
+} // namespace Search
+
+// ---- Ranking (Link 1.4, SPEC §5.7) -------------------------------------------
+
+namespace Rank {
+
+QString normalize(const QString &text) { return text.simplified().toLower(); }
+
+static const QStringList &tierNames()
+{
+    static const QStringList names{QStringLiteral("alias"), QStringLiteral("title"), QStringLiteral("prefix"), QStringLiteral("word"),
+                                   QStringLiteral("keyword"), QStringLiteral("contains"), QStringLiteral("all")};
+    return names;
+}
+
+static bool wordPrefix(const QString &title, const QString &q)
+{
+    for (qsizetype i = title.indexOf(q); i >= 0; i = title.indexOf(q, i + 1))
+        if (i == 0 || !title.at(i - 1).isLetterOrNumber()) return true;
+    return false;
+}
+
+static int tierIndex(const QString &q, const Candidate &c)
+{
+    if (q.isEmpty()) return 6;
+    for (const QString &a : c.aliases)
+        if (normalize(a) == q) return 0;
+    const QString title = normalize(c.title);
+    if (title == q) return 1;
+    if (title.startsWith(q)) return 2;
+    if (wordPrefix(title, q)) return 3;
+    for (const QStringList *list : {&c.keywords, &c.aliases})
+        for (const QString &k : *list)
+            if (normalize(k).startsWith(q)) return 4;
+    if (title.contains(q)) return 5;
+    return -1;
+}
+
+QString tier(const QString &query, const Candidate &candidate)
+{
+    const int t = tierIndex(normalize(query), candidate);
+    return t < 0 ? QString() : tierNames().at(t);
+}
+
+QList<int> order(const QString &query, const QList<Candidate> &candidates)
+{
+    const QString q = normalize(query);
+    struct Hit { int tier; int index; QString title; };
+    QList<Hit> hits;
+    for (int i = 0; i < candidates.size(); ++i) {
+        const int t = tierIndex(q, candidates.at(i));
+        if (t >= 0) hits.append(Hit{t, i, normalize(candidates.at(i).title)});
+    }
+    std::stable_sort(hits.begin(), hits.end(), [&](const Hit &a, const Hit &b) {
+        if (a.tier != b.tier) return a.tier < b.tier;
+        const Candidate &ca = candidates.at(a.index), &cb = candidates.at(b.index);
+        if (ca.frecency != cb.frecency) return ca.frecency > cb.frecency;
+        if (ca.score != cb.score) return ca.score > cb.score;
+        if (a.title != b.title) return a.title < b.title;
+        return a.index < b.index;
+    });
+    QList<int> out;
+    for (const Hit &h : hits) out.append(h.index);
+    return out;
+}
+
+QString peerKey(const QString &app, const QString &id) { return app + QLatin1Char('/') + id; }
+
+Frecency::Frecency(double halfLifeDays)
+    : m_halfLifeSecs((std::isfinite(halfLifeDays) ? qMax(halfLifeDays, 1.0 / 24.0) : DefaultHalfLifeDays) * 86400.0)
+{
+}
+
+double Frecency::decay(double score, qint64 from, qint64 to) const
+{
+    const double age = to > from ? double(to - from) : 0.0;
+    return score * std::pow(0.5, age / m_halfLifeSecs);
+}
+
+void Frecency::record(const QString &key, qint64 now)
+{
+    auto it = m_entries.find(key);
+    if (it == m_entries.end()) {
+        m_entries.insert(key, Use{1.0, now});
+    } else {
+        it->score = qMin(decay(it->score, it->last, now) + 1.0, MaxScore);
+        it->last = qMax(it->last, now);
+    }
+    if (m_entries.size() > MaxEntries) forgetLeast(now);
+}
+
+void Frecency::forgetLeast(qint64 now)
+{
+    while (m_entries.size() > MaxEntries) {
+        QString least;
+        double lowest = 0;
+        bool first = true;
+        for (auto it = m_entries.cbegin(); it != m_entries.cend(); ++it) {
+            const double v = decay(it->score, it->last, now);
+            if (first || v < lowest || (v == lowest && it.key() > least)) {
+                least = it.key();
+                lowest = v;
+                first = false;
+            }
+        }
+        m_entries.remove(least);
+    }
+}
+
+double Frecency::value(const QString &key, qint64 now) const
+{
+    const auto it = m_entries.constFind(key);
+    return it == m_entries.cend() ? 0.0 : decay(it->score, it->last, now);
+}
+
+QJsonObject Frecency::toJson() const
+{
+    QJsonObject entries;
+    for (auto it = m_entries.cbegin(); it != m_entries.cend(); ++it)
+        entries.insert(it.key(), QJsonObject{{QStringLiteral("score"), it->score}, {QStringLiteral("last"), it->last}});
+    return QJsonObject{{QStringLiteral("schema"), 1}, {QStringLiteral("halfLifeDays"), halfLifeDays()}, {QStringLiteral("entries"), entries}};
+}
+
+Frecency Frecency::fromJson(const QJsonObject &json)
+{
+    const double days = json.value(QStringLiteral("halfLifeDays")).toDouble(DefaultHalfLifeDays);
+    Frecency f(days > 0 ? days : DefaultHalfLifeDays);
+    const QJsonObject entries = json.value(QStringLiteral("entries")).toObject();
+    qint64 newest = 0;
+    for (auto it = entries.constBegin(); it != entries.constEnd(); ++it) {
+        const QJsonObject e = it.value().toObject();
+        const double score = e.value(QStringLiteral("score")).toDouble(-1);
+        const QJsonValue last = e.value(QStringLiteral("last"));
+        if (!std::isfinite(score) || score <= 0 || !last.isDouble() || last.toDouble() < 0) continue;
+        f.m_entries.insert(it.key(), Use{qMin(score, MaxScore), qint64(last.toDouble())});
+        newest = qMax(newest, qint64(last.toDouble()));
+    }
+    if (f.m_entries.size() > MaxEntries) f.forgetLeast(newest);
+    return f;
+}
+
+} // namespace Rank
+
+// ---- PERF-3 first-frame timing (Link 1.4) ----------------------------------
+
+void FirstFrameStats::record(int ms)
+{
+    if (m_samples.size() >= Window) m_samples.removeFirst();
+    m_samples.append(qMax(0, ms));
+}
+
+int FirstFrameStats::p95() const
+{
+    if (m_samples.isEmpty()) return -1;
+    QList<int> sorted = m_samples;
+    std::sort(sorted.begin(), sorted.end());
+    const qsizetype rank = qMax<qsizetype>(1, (sorted.size() * 95 + 99) / 100);
+    return sorted.at(rank - 1);
+}
+
+QJsonObject FirstFrameStats::toJson() const
+{
+    return QJsonObject{{QStringLiteral("last"), m_samples.isEmpty() ? QJsonValue() : QJsonValue(last())},
+                       {QStringLiteral("p95"), m_samples.isEmpty() ? QJsonValue() : QJsonValue(p95())},
+                       {QStringLiteral("samples"), samples()}};
 }
 
 } // namespace ArcadeLink

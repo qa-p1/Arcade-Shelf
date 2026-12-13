@@ -1,0 +1,183 @@
+{
+  "id": "arcade.control",
+  "name": "Arcade Control",
+  "version": "0.1.0-mock",
+  "launch": {
+    "background": [
+      "--serve"
+    ],
+    "invoke": [
+      "--arcade-invoke"
+    ]
+  },
+  "shortcuts": [
+    {
+      "accelerator": "Super+U",
+      "id": "apps"
+    },
+    {
+      "accelerator": "Shift+Super+U",
+      "id": "processes"
+    }
+  ],
+  "actions": [
+    {
+      "accepts": [
+        "text/plain"
+      ],
+      "available": true,
+      "effects": [],
+      "id": "control.show",
+      "interactive": true,
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "privacy": "local",
+      "produces": [],
+      "title": "Show apps",
+      "verb": "open",
+      "version": 1
+    },
+    {
+      "accepts": [
+        "text/plain"
+      ],
+      "available": true,
+      "effects": [],
+      "id": "control.processes",
+      "interactive": true,
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "privacy": "local",
+      "produces": [],
+      "title": "Show running apps",
+      "verb": "open",
+      "version": 1
+    },
+    {
+      "accepts": [
+        "text/plain"
+      ],
+      "available": true,
+      "effects": [],
+      "id": "control.uninstall",
+      "interactive": true,
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "privacy": "local",
+      "produces": [],
+      "title": "Uninstall an app",
+      "verb": "uninstall",
+      "version": 1
+    },
+    {
+      "accepts": [
+        "folder/reference"
+      ],
+      "available": true,
+      "effects": [],
+      "id": "control.storage",
+      "interactive": true,
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "privacy": "local",
+      "produces": [],
+      "title": "Show folder sizes",
+      "verb": "open",
+      "version": 1
+    },
+    {
+      "accepts": [],
+      "available": true,
+      "effects": [],
+      "id": "control.sysinfo",
+      "interactive": false,
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "privacy": "local",
+      "produces": [
+        "application/json"
+      ],
+      "title": "System information",
+      "verb": "inspect",
+      "version": 1
+    },
+    {
+      "accepts": [
+        "text/plain"
+      ],
+      "available": true,
+      "effects": [],
+      "id": "control.process-list",
+      "interactive": false,
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "privacy": "local",
+      "produces": [
+        "application/json"
+      ],
+      "title": "List processes",
+      "verb": "inspect",
+      "version": 1
+    },
+    {
+      "accepts": [],
+      "available": true,
+      "effects": [],
+      "id": "control.updates",
+      "interactive": false,
+      "platforms": [
+        "linux",
+        "windows",
+        "macos"
+      ],
+      "privacy": "local",
+      "produces": [
+        "application/json"
+      ],
+      "title": "Available updates",
+      "verb": "inspect",
+      "version": 1
+    }
+  ],
+  "events": [
+    {
+      "gives": "application/json",
+      "id": "app.installed",
+      "title": "An app was installed"
+    },
+    {
+      "gives": "application/json",
+      "id": "app.removed",
+      "title": "An app was removed"
+    },
+    {
+      "gives": "application/json",
+      "id": "app.updated",
+      "title": "An app was updated"
+    }
+  ],
+  "settings": {
+    "linkEnabled": true
+  },
+  "docs": {
+    "version": "1.0.0"
+  }
+}

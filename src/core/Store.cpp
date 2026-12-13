@@ -442,6 +442,7 @@ bool Store::open(QString *error)
     QSqlQuery version(m_db);
     if (!version.exec(QStringLiteral("PRAGMA user_version")) || !version.next()) return fail(QStringLiteral("Couldn't read the storage schema."));
     if (version.value(0).toInt() > 1) return fail(QStringLiteral("This Shelf database was created by a newer version of Arcade Shelf."));
+    const bool fresh = version.value(0).toInt() == 0;
     if (!m_db.transaction()) return fail(m_db.lastError().text());
     const QStringList schema{
         QStringLiteral("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)"),
@@ -459,6 +460,8 @@ bool Store::open(QString *error)
         }
     }
     if (!m_db.commit()) return fail(QStringLiteral("Couldn't commit Shelf storage migration."));
+    // A new install: this platform's shortcut, and the one-card welcome (an update shows What's new instead).
+    if (fresh) saveSettings({{QStringLiteral("shortcut"), defaultShortcut()}, {QStringLiteral("welcomeSeen"), false}});
     QSqlQuery check(m_db);
     if (!check.exec(QStringLiteral("PRAGMA quick_check")) || !check.next() || check.value(0).toString() != QStringLiteral("ok"))
         return fail(QStringLiteral("Shelf storage is damaged. Preserve this directory before recovering a backup."));
@@ -466,6 +469,15 @@ bool Store::open(QString *error)
     if (!cleanup()) return fail(QStringLiteral("Couldn't recover Shelf storage or safely inspect owned handoffs."));
     pruneLearned();
     return true;
+}
+
+QString Store::defaultShortcut()
+{
+#ifdef Q_OS_MACOS
+    return QStringLiteral("Alt+Super+S");
+#else
+    return QStringLiteral("Ctrl+Alt+S");
+#endif
 }
 
 bool Store::hasShelf(const QString &id)
@@ -614,7 +626,7 @@ void Store::pruneLearned()
     if (namesChanged) saveMetaObject(m_db, QStringLiteral("aliases"), names);
     Rank::Frecency uses = frecency();
     bool usesChanged = false;
-    for (const auto &key : uses.keys())
+    for (const auto &key : Rank::keys(uses))
         if (!ids.contains(key)) {
             uses.remove(key);
             usesChanged = true;

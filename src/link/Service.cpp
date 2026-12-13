@@ -1,4 +1,6 @@
 #include "Service.h"
+#include "core/Rank.h"
+#include "core/ShelfSearch.h"
 #include "platform/AppInstaller.h"
 #include "ArcadeAccelerator.h"
 #include "ArcadePaths.h"
@@ -9,6 +11,8 @@
 #include <QProcess>
 #include <QFileInfo>
 #include <QMetaMethod>
+#include <QDateTime>
+#include <QMutex>
 
 namespace Shelf {
 QJsonArray publicActions()
@@ -24,6 +28,8 @@ QJsonArray publicActions()
     add.insert("output", "none");
     add.insert("rank", QJsonObject{{"*", 15}});
     add.insert("keywords", QJsonArray{"keep", "save for later", "collect", "stash"});
+    // The suite's "keep this for later" (Link 1.4 result card: Send to Shelf is its default target).
+    add.insert("job", "item.keep");
     auto show = action("shelf.show", "Show Shelf", "show", {}, {}, "opens-ui", true);
     show.insert("surfaces", QJsonArray{"palette"});
     auto pick = action("shelf.pick", "Pick from Shelf", "pick", {}, {"file/*[]", "folder/reference", "text/plain", "text/url"}, "opens-ui", true);
@@ -40,7 +46,10 @@ QJsonObject manifest(bool enabled, QString shortcut)
     QJsonArray shortcuts;
     const QString canonical = ArcadeLink::Accelerator::normalize(shortcut);
     if (!canonical.isEmpty()) shortcuts.append(QJsonObject{{"id", "show-shelf"}, {"accelerator", canonical}});
-    return {{"schema", 1}, {"id", AppId}, {"name", "Arcade Shelf"}, {"version", Version}, {"link", QJsonObject{{"protocol", QJsonArray{1}}}}, {"executable", ArcadeLink::executablePath()}, {"launch", QJsonObject{{"background", QJsonArray{"--background"}}}}, {"shortcuts", shortcuts}, {"settings", QJsonObject{{"linkEnabled", enabled}}}, {"actions", enabled ? publicActions() : QJsonArray{}}, {"menu", trayMenu()}, {"logs", QDir::toNativeSeparators(QDir::cleanPath(dataRoot() + QStringLiteral("/logs")))}, {"docs", QJsonObject{{"version", Version}}}, {"events", QJsonArray{QJsonObject{{"id", "item.added"}, {"title", "Something is added to Shelf"}}}}, {"install", ArcadeApp::installMethod(AppId)}};
+    QJsonObject document{{"schema", 1}, {"id", AppId}, {"name", "Arcade Shelf"}, {"version", Version}, {"link", QJsonObject{{"protocol", QJsonArray{1}}}}, {"executable", ArcadeLink::executablePath()}, {"launch", QJsonObject{{"background", QJsonArray{"--background"}}}}, {"shortcuts", shortcuts}, {"settings", QJsonObject{{"linkEnabled", enabled}}}, {"actions", enabled ? publicActions() : QJsonArray{}}, {"menu", trayMenu()}, {"logs", QDir::toNativeSeparators(QDir::cleanPath(dataRoot() + QStringLiteral("/logs")))}, {"docs", QJsonObject{{"version", Version}}}, {"events", QJsonArray{QJsonObject{{"id", "item.added"}, {"title", "Something is added to Shelf"}}, QJsonObject{{"id", "shortcut.used"}, {"title", "Arcade Shelf shortcut pressed"}}}}, {"install", ArcadeApp::installMethod(AppId)}};
+    // Link 1.4: Find can list Shelf's items beside its files while connections are on.
+    if (enabled) document.insert("search", Search::providerManifest());
+    return document;
 }
 QString dataRoot()
 {
@@ -152,7 +161,7 @@ void Service::publish()
     const QJsonObject settings = m_store->settings();
     const bool enabled = settings["linkEnabled"].toBool(true);
     QString error;
-    auto currentManifest = manifest(enabled, settings["shortcut"].toString("Ctrl+Alt+S"));
+    auto currentManifest = manifest(enabled, settings["shortcut"].toString(Store::PreviousDefaultShortcut));
     currentManifest.insert("install", m_installMethod);
     currentManifest.insert("logs", m_root + "/logs");
     ArcadeLink::writeManifest(ArcadeLink::Locations::discover(), currentManifest, &error);
@@ -166,6 +175,8 @@ void Service::publish()
         m_server = std::make_unique<ArcadeLink::Server>(AppId, Version, ArcadeLink::Locations::discover());
         m_server->describe = [] { return publicActions(); };
         m_server->invoke = [this](const auto &req, const auto &r) { invoke(req, r); };
+        m_server->searchQuery = [this](const QJsonObject &params, const ArcadeLink::Responder &r) { r.done(searchQuery(params)); };
+        m_server->searchRun = [this](const QJsonObject &params, const ArcadeLink::Responder &r) { searchRun(params, r); };
         configureLifecycle(*m_server);
         if (!m_server->start(&error)) {
             emit feedback(error, false);
@@ -185,7 +196,8 @@ void Service::configureLifecycle(ArcadeLink::Server &server)
         return QJsonObject{{"mode", m_panelOpen.load() ? "foreground" : "background"},
                            {"shelf", m_store->activeShelf()},
                            {"items", m_store->items(m_store->activeShelf()).size()},
-                           {"busy", busy()}};
+                           {"busy", busy()},
+                           {"firstFrameMs", firstFrameJson()}};
     };
     server.trayState = [this] { return m_trayState; };
     server.settings = [this](const auto &, const auto &r) {
@@ -625,5 +637,81 @@ void Service::release()
     auto ids = m_deferredRemoval;
     m_deferredRemoval.clear();
     if (!ids.isEmpty()) remove(ids);
+}
+namespace {
+QMutex firstFrameMutex;
+FirstFrameStats firstFrames;
+} // namespace
+void Service::recordFirstFrame(int ms)
+{
+    QMutexLocker lock(&firstFrameMutex);
+    firstFrames.record(ms);
+}
+QJsonObject Service::firstFrameJson()
+{
+    QMutexLocker lock(&firstFrameMutex);
+    return firstFrames.toJson();
+}
+void Service::recordUse(QStringList ids)
+{
+    if (!m_store) return;
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    for (const auto &id : ids) m_store->recordUse(id, now);
+}
+void Service::setAlias(QString id, QString alias)
+{
+    if (!m_store) return;
+    if (!m_store->setAlias(id, alias)) emit feedback(QStringLiteral("Couldn't save that alias. Use one short line."), false);
+    refresh();
+}
+void Service::clearLearned()
+{
+    if (!m_store) return;
+    m_store->clearLearned();
+    refresh();
+    emit feedback(QStringLiteral("Aliases and usage cleared"), false);
+}
+void Service::shortcutUsed()
+{
+    if (m_server) m_server->publishShortcutUsed(QStringLiteral("show-shelf"));
+}
+QJsonObject Service::searchQuery(const QJsonObject &params)
+{
+    if (!m_store || !m_store->settings()["linkEnabled"].toBool(true)) return {{"items", QJsonArray{}}};
+    const int limit = ArcadeLink::Search::effectiveLimit(params.value(QStringLiteral("limit")));
+    return {{"items", Search::query(m_store->allItems(), params.value(QStringLiteral("query")).toString(), limit)}};
+}
+void Service::searchRun(const QJsonObject &params, const ArcadeLink::Responder &r)
+{
+    if (!m_store || !m_store->settings()["linkEnabled"].toBool(true)) {
+        r.fail(ArcadeLink::Error::make("denied", "Connections disabled", "disabled"));
+        return;
+    }
+    const QString id = params.value(QStringLiteral("item")).toString();
+    const QString action = params.value(QStringLiteral("action")).toString();
+    // The caller's copy of the row is never trusted: the item is looked up again here.
+    QJsonObject item;
+    for (const auto &v : m_store->allItems())
+        if (v.toObject().value(QStringLiteral("id")).toString() == id) item = v.toObject();
+    if (item.isEmpty()) {
+        r.fail(ArcadeLink::Error::make("internal", "That item is no longer on Shelf", "not_found"));
+        return;
+    }
+    if (!Search::knownAction(action)) {
+        r.fail(ArcadeLink::Error::make("internal", "Arcade Shelf has no such action", "not_found"));
+        return;
+    }
+    m_store->recordUse(id, QDateTime::currentSecsSinceEpoch());
+    if (action == QLatin1String(Search::RemoveAction)) {
+        remove({id});
+        r.done({{"done", true}});
+        return;
+    }
+    if (action == QLatin1String(Search::OpenAction) && !item.value(QStringLiteral("available")).toBool(true)) {
+        r.fail(ArcadeLink::Error::make("unavailable", "Couldn't open this item. Its original was moved or deleted."));
+        return;
+    }
+    emit searchRunRequested(item, action);
+    r.done({{"done", true}});
 }
 } // namespace Shelf

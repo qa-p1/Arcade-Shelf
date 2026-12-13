@@ -11,7 +11,8 @@
           "id": "show-shelf",
           "title": "Show or toggle Arcade Shelf",
           "keys": {
-            "default": "Ctrl+Alt+S"
+            "default": "Ctrl+Alt+S",
+            "macos": "Alt+Super+S"
           },
           "rebindable": true
         }

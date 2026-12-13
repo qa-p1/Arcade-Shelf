@@ -91,7 +91,7 @@ See [Use Arcade Shelf with other apps](docs/user/with-other-apps.md), [the contr
 
 ## Usage
 
-Start Shelf from the app launcher or run `arcade-shelf`. A compact capsule appears; click it to expand the active collection. The default global shortcut is **Ctrl+Alt+S** (⌃⌥S on macOS); change it in **Settings → Shortcuts**. Clipboard shortcuts are used only inside Shelf. Where the portal cannot bind a shortcut, a compositor binding can run `arcade-shelf --toggle`.
+Start Shelf from the app launcher or run `arcade-shelf`. A compact capsule appears; click it to expand the active collection. The default global shortcut is **Ctrl+Alt+S**, and **Option+Command+S** (⌥⌘S) on a new macOS install (an existing install keeps its shortcut); change it in **Settings → Shortcuts**. Clipboard shortcuts are used only inside Shelf. Where the portal cannot bind a shortcut, a compositor binding can run `arcade-shelf --toggle`.
 
 | Key | Action |
 |---|---|

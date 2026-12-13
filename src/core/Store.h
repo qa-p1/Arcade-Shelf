@@ -61,6 +61,10 @@ public:
     QJsonArray exportItems(QStringList ids, QStringList types = {}, bool multiple = true,
                            ArcadeLink::Error *error = nullptr);
     bool cleanup();
+    // The shortcut a new install starts with: Option+Command+S on macOS (Link 1.4 family), else Ctrl+Alt+S. An install
+    // from before keeps whatever it had (no saved shortcut there still means Ctrl+Alt+S).
+    static QString defaultShortcut();
+    static inline const QString PreviousDefaultShortcut = QStringLiteral("Ctrl+Alt+S");
     qint64 ownedBytes();
 
     // What Shelf learns from use (Link 1.4 ranking), kept on this machine only: never exported, synced or shared.

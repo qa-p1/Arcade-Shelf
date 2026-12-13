@@ -1,6 +1,8 @@
 #include "Controller.h"
 #include "ArcadeInstall.h"
 #include "ArcadePaths.h"
+#include "core/ShelfSearch.h"
+#include <QQuickWindow>
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QDir>
@@ -44,6 +46,9 @@ Controller::Controller(QString root, bool background, QObject *parent)
         m_items = content;
         m_active = active;
         m_settings = settings;
+        // The welcome is the empty first collection: it has done its job once something is collected.
+        if (m_settings.value("welcomeSeen") == QJsonValue(false) && !content.isEmpty())
+            QTimer::singleShot(0, this, &Controller::dismissIntro);
         m_undoAvailable = undo;
         m_ownedContentBytes = ownedContentBytes;
         // An earlier worker snapshot must not roll back an edit that is still
@@ -136,7 +141,15 @@ Controller::Controller(QString root, bool background, QObject *parent)
         else if (imports.isEmpty()) feedback("Action completed.");
         emit changed();
     });
-    connect(&m_desktop, &Desktop::activated, this, &Controller::toggle);
+    connect(&m_desktop, &Desktop::activated, this, [this] {
+        QMetaObject::invokeMethod(m_service, [this] { m_service->shortcutUsed(); });
+        if (!m_expanded) m_firstFrameClock.start();
+        toggle();
+    });
+    connect(m_service, &Service::searchRunRequested, this, [this](QJsonObject item, QString action) {
+        if (action == QLatin1String(Search::OpenAction)) openObject(item);
+        else if (action == QLatin1String(Search::CopyAction)) copyIds({item.value("id").toString()}, "content");
+    });
     connect(&m_desktop, &Desktop::shortcutStatusChanged, this, &Controller::changed);
     connect(&m_fullscreen, &FullscreenGuard::changed, this, &Controller::changed);
     connect(&m_desktop, &Desktop::errorOccurred, this, &Controller::feedback);
@@ -199,6 +212,12 @@ void Controller::attachWindow(QWindow *window)
     updateFullscreenPolicy();
     if (!window) return;
     window->installEventFilter(this);
+    disconnect(m_frameConnection);
+    if (auto *quick = qobject_cast<QQuickWindow *>(window))
+        m_frameConnection = connect(quick, &QQuickWindow::frameSwapped, this, [this] {
+            if (!m_firstFrameClock.isValid() || !m_expanded) return;
+            Service::recordFirstFrame(int(m_firstFrameClock.elapsed()));
+            m_firstFrameClock.invalidate(); }, Qt::DirectConnection);
     m_desktop.setAlwaysOnTop(window, alwaysOnTop() && !m_settingsOpen);
     if (!m_settings.isEmpty()) applyWindowPreferences();
 }
@@ -312,10 +331,10 @@ QVariantList Controller::items() const
     if (m_itemsCacheValid) return m_itemsCache;
     m_itemsCache.clear();
     m_itemsCache.reserve(m_items.size());
-    for (auto v : m_items) {
-        auto o = v.toObject();
+    // The shared ranking orders a filter's matches (an alias first); no filter keeps the shelf's own order.
+    for (const int index : Search::filter(m_items, m_filter)) {
+        auto o = m_items.at(index).toObject();
         if (!eligible(o)) continue;
-        if (!m_filter.isEmpty() && !o["name"].toString().contains(m_filter, Qt::CaseInsensitive) && !o["text"].toString().contains(m_filter, Qt::CaseInsensitive) && !o["path"].toString().contains(m_filter, Qt::CaseInsensitive)) continue;
         if ((o["type"] == "file/image" || o["type"] == "file/svg") && o["available"].toBool()) o["thumbnail"] = "image://thumb/" + QString::fromLatin1(QUrl::toPercentEncoding(o["path"].toString()));
         m_itemsCache << o.toVariantMap();
     }
@@ -706,7 +725,13 @@ void Controller::removeSelected()
 void Controller::undo() { QMetaObject::invokeMethod(m_service, &Service::undo); }
 void Controller::openItem(QString id)
 {
-    auto o = item(id);
+    const auto o = item(id);
+    if (o.isEmpty()) return;
+    recordUse({id});
+    openObject(o);
+}
+void Controller::openObject(const QJsonObject &o)
+{
     if (!o["available"].toBool(true)) {
         feedback("Couldn't open this item. Its original was moved or deleted.");
         return;
@@ -719,9 +744,33 @@ void Controller::revealItem(QString id)
     auto path = item(id)["path"].toString();
     if (!path.isEmpty()) m_desktop.reveal(path);
 }
+void Controller::recordUse(const QStringList &ids)
+{
+    if (ids.isEmpty()) return;
+    QMetaObject::invokeMethod(m_service, [this, ids] { m_service->recordUse(ids); });
+}
+QString Controller::aliasOf(QString id) const { return item(id).value("alias").toString(); }
+void Controller::setAlias(QString id, QString alias)
+{
+    QMetaObject::invokeMethod(m_service, [this, id, alias] { m_service->setAlias(id, alias); });
+}
+void Controller::dismissIntro()
+{
+    saveSetting("welcomeSeen", true);
+    saveSetting("whatsNewSeen", QStringLiteral(SHELF_VERSION).section('.', 0, 1));
+}
+void Controller::clearLearned()
+{
+    QMetaObject::invokeMethod(m_service, [this] { m_service->clearLearned(); });
+}
 void Controller::copySelected(QString mode)
 {
     const auto ids = selectedIds();
+    recordUse(ids);
+    copyIds(ids, mode);
+}
+void Controller::copyIds(const QStringList &ids, QString mode)
+{
     QPointer<Controller> guard(this);
     QMetaObject::invokeMethod(m_service, [this, ids, mode, guard] {
         m_service->selectedContents(ids, [guard, mode](QJsonArray content, ArcadeLink::Error error) {
@@ -781,6 +830,7 @@ void Controller::dragSelected()
         }
         contents = m_dragContent;
     }
+    recordUse(selectedIds());
     contents << QJsonObject{{"type", "structured/shelf-reorder"}, {"data", QJsonObject{{"profile", QString::fromLatin1(QCryptographicHash::hash(m_root.toUtf8(), QCryptographicHash::Sha256).toHex())}, {"ids", QJsonArray::fromStringList(selectedIds())}}}};
     m_desktop.startDrag(m_window, contents);
 }
@@ -883,6 +933,11 @@ void Controller::showSettings()
 {
     setSettingsOpen(true);
     emit settingsRaiseRequested();
+}
+void Controller::showAbout()
+{
+    showSettings();
+    emit settingsPageRequested(5);
 }
 void Controller::newCollectionFromTray()
 {

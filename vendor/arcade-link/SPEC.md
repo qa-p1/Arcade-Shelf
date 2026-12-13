@@ -73,7 +73,7 @@ crate implements this behind the `engines` feature.
 
 One file per app: `<registry>/<arcade-id>.json`. Canonical IDs:
 `arcade.box`, `arcade.lens`, `arcade.look`, `arcade.wheel`,
-`arcade.clipboard`, `arcade.tools`, `arcade.shelf`, `arcade.find`. They are separate from platform bundle
+`arcade.clipboard`, `arcade.tools`, `arcade.shelf`, `arcade.find`, `arcade.control`. They are separate from platform bundle
 IDs, which never change.
 
 ```jsonc
@@ -284,6 +284,8 @@ are ignored and never given authority.
 | `app.shortcuts.set` | `{id, accelerator}` → `{applied:bool, via, hint?}`. Validates, applies live, persists and rewrites the manifest. `via` is `native`, `portal`, `hyprland-runtime` or `manual`; manual includes a helpful command/binding hint. Invalid or reserved: `denied`; cannot apply: `unavailable` |
 | `app.settings.export` | `{}` → `{outputs:[{type:"file/any",path}]}`. Portable settings in a handoff file, excluding secrets and device identity |
 | `app.settings.import` | `{inputs:[Content]}` → `{imported:bool,restartRequired:bool}`. Nonempty `file/any` inputs; validate, back up current settings, then apply |
+| `search.query` | Link 1.4. `{query, limit?, context:{source}}` → `{items:[SearchItem]}`, best first, at most `limit` (default 8, at most 20). `query` must be a string (empty: recent rows); otherwise `denied` `invalid_params`. §4.5 |
+| `search.run` | Link 1.4. `{item, action, context:{source, interactive, reason}}` → `{done:true}` or an `InvokeResult`. `item` is the item (or its id); the provider looks it up again by id. Unknown item or action: `not_found`. §4.5 |
 
 These additions are optional in protocol 1. Feature-detect through
 `describe.methods` or an `unsupported` error. An absent list advertises no
@@ -301,6 +303,11 @@ cache. Cached items do not replace live invocation validation.
 
 **Events.** `app.event {app, event, data}` tells subscribers that something
 happened in `app` that another app may act on: Box's Flows start on them.
+Link 1.4 adds one standard event, `shortcut.used`, sent when one of the
+app's own global shortcuts fires, with `data.text` set to the shortcut's id
+from the manifest's `shortcuts` (Rust `Server::publish_shortcut_used`, Qt
+`Server::publishShortcutUsed`); Tools' first-run tour listens for it. List
+it in `events` like any other.
 `event` is an id from the app's manifest `events`; `data` holds what it made,
 as `{text?, files?:[path], url?}`. An app sends it only to connections that
 subscribed to `app.event` (or `*`), and only for things a person did or asked
@@ -338,6 +345,64 @@ success). It must not start any UI, tray, shortcut, listener or manifest
 write. Box (tools), Lens (`lens.recognize`) and Look (`look.inspect`)
 implement it. Callers use it only for non-interactive actions of an app that
 isn't running and whose manifest has `launch.invoke`.
+
+### 4.5 Search providers
+
+Link 1.4. An app may offer rows to a caller's search (Arcade Find's root
+search) without a central runtime: each app still owns its verb and answers
+for its own rows; the caller only lists and routes. Everything here is
+optional, and a caller works the same with no providers.
+
+**Declaring.** The manifest's `search` field is `{mode, title, kinds?}`:
+`mode` is `live` (the app answers `search.query` while it runs) or
+`snapshot` (the app keeps a file callers match themselves), `title` is the
+section heading callers show ("Apps", "Tools"), `kinds` lists the item kinds
+it returns. A missing or malformed field means no provider.
+
+**SearchItem** is `{id, title, subtitle?, kind, icon?, keywords?, aliases?,
+mergeKey?, score?, actions:[SearchAction]}`. `id` is stable within the app;
+`kind` is `app`, `tool`, `clip`, `shelf-item`, `file` or another kebab-case
+word; `icon` is an absolute path to a PNG or SVG; `score` is the provider's
+own ranking, 0–100, its frecency included; `mergeKey` names the thing across
+apps (`app:org.mozilla.firefox`, `file:/abs/path`). `SearchAction` is
+`{id, title, default?, effects?}`: Enter runs the `default` action (else the
+first), Ctrl+K lists all of them; `effects` uses the vocabulary of §4.3 so
+callers can mark outbound or destructive actions. Readers are lenient: an
+item without an id, title, kind or a usable action is dropped, and a
+malformed optional field reads as absent, so one app's mistake never hides
+another app's rows.
+
+**Live.** A caller connects, sends `search.query` and gives up after 120 ms
+(`CALLER_BUDGET`); the provider should answer within 80 ms
+(`PROVIDER_BUDGET`). A live provider is never started for a query: a caller
+asks only running apps. Callers never wait to paint; rows are added as they
+come.
+
+**Snapshot.** The app writes `<registry>/../search/<arcade-id>.json`
+(`{schema:1, app, writtenAt, items}`), atomically and only when its items
+changed, off the UI thread, at most 2000 items and 512 KB (items beyond the
+caps are left out). It removes the file when Link is switched off or the
+app is uninstalled. A reader ignores a file that is missing, too large,
+malformed or written for another app, and ranks the items itself (§5.7).
+
+**Running.** Picking a row sends `search.run` with the item's id and the
+action; `context.reason` is `user-pick`. The provider looks the item up
+again and applies the same checks as its own UI; it never trusts the
+caller's copy. An item it no longer has answers `not_found`, and the caller
+drops the row.
+
+**Merging.** Rows from several providers with the same `mergeKey` become one
+row. Its owner is the row with the higher `score` (missing counts 0; a tie
+keeps the earlier row); the other providers' actions are added after the
+owner's own on Ctrl+K and run with `search.run` on their app. Rows without a
+`mergeKey` never merge. The merged list keeps the order in which each row
+first appeared.
+
+**Privacy.** A provider returns only what its own UI would show at that
+moment: Clipboard leaves out clips from private mode and items marked
+sensitive; nothing a provider returns is logged by the caller. Rust
+`search`, Qt `ArcadeLink::Search`; `spec/vectors/search.json` pins parsing,
+caps and merging.
 
 ## 5. Content
 
@@ -509,6 +574,33 @@ from that AppImage's own mount).
   app (`tools.install`, §11); without Tools the caller opens the app's release
   page from the catalog.
 
+### 5.7 Ranking and aliases
+
+Link 1.4. Every searchable list in the suite (Box tools, Control apps,
+Clipboard clips, Shelf items, Wheel's picker, Find) uses one order. Queries,
+titles, keywords and aliases compare after `normalize` (lower case, trimmed,
+inner whitespace collapsed). A candidate's tier is the first that holds:
+
+1. `alias`: the query is one of its aliases (the user's or the provider's);
+2. `title`: the query is its title;
+3. `prefix`: its title starts with the query;
+4. `word`: a word of its title starts with the query;
+5. `keyword`: a keyword or alias starts with the query;
+6. `contains`: its title contains the query;
+7. `all`: the query is empty.
+
+Within a tier: higher frecency first, then the provider's score, then the
+normalized title, then input order. A candidate in no tier is not shown.
+
+**Frecency** is local, per profile, clearable and never synced, even in an
+app that syncs its content. Each pick adds 1; the total halves every 14
+days; one key holds at most 100, and a store at most 512 keys (the least
+used are forgotten first). Rows from peers are keyed `<app>/<id>`. **Aliases**
+are the user's words for an item ("Assign alias" in each action panel); an
+alias names one item. Apps keep both stores in their own data folder
+(`arcade/<app>/`), written atomically. Rust `rank`, Qt `ArcadeLink::Rank`;
+`spec/vectors/rank.json` pins the order and the decay for every toolkit.
+
 ## 6. Errors
 
 | Code | Meaning |
@@ -575,6 +667,36 @@ zero wakeups):
 | connect + hello | ≤ 20 ms p95 |
 | Headless invoke overhead | ≤ 30 ms p95 resident, ≤ 300 ms one-shot |
 
+### 7.1 Instant surfaces (PERF-3)
+
+Link 1.4. Every overlay should paint its first frame within 100 ms (p95) of
+its global shortcut. The pattern that makes this possible:
+
+- **Warm surface.** Create the window ahead, keep it hidden, and show it
+  only after its first frame is painted, so nothing flickers. A resident app
+  keeps its overlay hidden between uses; trim memory after each hide (RT-5).
+- **Grace period.** An on-demand app keeps its hidden surface, and its
+  process, for 60 s after a hide (`perf::WARM_GRACE`), then exits; a show in
+  that window is warm. This keeps the background budget (PERF-1 is measured
+  at idle) and removes the cold start from a burst of use.
+- **Measure.** Record one sample per show, from the moment the shortcut
+  reached the app to the first frame the compositor got, and report the last
+  20 as `status.firstFrameMs: {last, p95, samples}` in `app.status` and in
+  `--status` (`last` and `p95` are null before the first show). Rust
+  `perf::FirstFrameStats`, Qt `ArcadeLink::FirstFrameStats`;
+  `spec/vectors/first-frame.json` pins the percentile.
+- **One animation.** If the user's Hyprland animates layers or windows, an
+  app's own entrance stacks on top of it. An app that animates its own entry
+  reads `hyprctl -j getoption animations:enabled` off the UI thread at start
+  and skips its own entrance while Hyprland animates (an unknown answer
+  counts as animating), so only one animation plays. Where an app needs its
+  own motion instead, it may set a runtime rule for its own surface
+  (`hyprctl keyword`) and drop it at exit. The user's configuration files are
+  never edited.
+
+CI measures this under Xvfb as a regression guard only; the budget is judged
+on a real desktop. PERF-3 is advisory (ARCADE_APP.md).
+
 ## 8. Consistency
 
 ### 8.1 Standard CLI
@@ -617,8 +739,12 @@ Every app has the same page:
 Every app that stays resident has the same tray (menu bar) icon. A click opens
 Settings (on macOS the click opens the menu). The menu is:
 
-**Open <App>** · **Open Settings** · **Restart Arcade <App>** · separator ·
+**Open <App>** · **Open Settings** · **Troubleshooting ▸** · separator ·
 **Quit Arcade <App>**
+
+Link 1.4: Restart moved into the **Troubleshooting** submenu
+(**Restart Arcade <App>** · **About Arcade <App>**, plus the app's own
+diagnostics), so the main menu shows what the app does, not its process.
 
 "Open <App>" does the app's main thing (Lens: a capture; Wheel: the wheel;
 Look, Box, Clipboard: their window). Extras use `app.menu` (§4.3).
@@ -685,12 +811,21 @@ Defaults change for new installs only; a saved shortcut is never changed.
 | App | Linux | Windows | macOS |
 |---|---|---|---|
 | Box | Ctrl+Alt+Space | Ctrl+Alt+Space | Shift+Super+Space |
-| Look | none (Space in GNOME Files) | Ctrl+Alt+Shift+Space | Ctrl+Alt+Space |
-| Lens | Ctrl+Alt+Shift+L | Ctrl+Alt+Shift+L | Ctrl+Alt+Shift+L |
-| Clipboard | Ctrl+Shift+Space | Ctrl+Alt+V | Shift+Super+V |
+| Look | Ctrl+Alt+Shift+Space | Ctrl+Alt+Shift+Space | Alt+Super+Y |
+| Lens | Ctrl+Alt+Shift+L | Ctrl+Alt+Shift+L | Alt+Shift+Super+L |
+| Clipboard | Ctrl+Alt+V | Ctrl+Alt+V | Alt+Super+V |
 | Wheel | F8 | F8 | F8 |
-| Shelf | Ctrl+Alt+S | Ctrl+Alt+S | Ctrl+Alt+S |
-| Find | Ctrl+Alt+F | Ctrl+Alt+F | Ctrl+Alt+F |
+| Shelf | Ctrl+Alt+S | Ctrl+Alt+S | Alt+Super+S |
+| Find | Ctrl+Alt+F | Ctrl+Alt+F | Alt+Super+F |
+| Control | Super+U | Ctrl+Alt+U | Alt+Super+U |
+| Tools (shortcut sheet) | Super+Slash | Super+Slash | Super+Slash |
+
+Link 1.4, the macOS family: new installs on macOS use Option+Command
+(`Alt+Super`) with the same letter, which is what Mac utilities use. Look
+takes Option+Command+Y because Option+Command+Space opens Finder's search
+window, and Box keeps Shift+Command+Space for the same reason. Existing users
+keep theirs; Tools offers the new set once. `design/SHORTCUTS.md` has the
+reasons and the clash checks.
 
 Apps publish their effective shortcuts in `shortcuts`. A shortcut recorder
 warns "Used by <app>" when another app already uses the accelerator,
@@ -905,6 +1040,33 @@ and whether already there, write a receipt and offer a CLI symlink. Preserve
 bundle attributes and quarantine; never remove quarantine or bypass macOS
 security. Native bundle moves and Windows PATH helpers are explicit APIs;
 the app/installer owns platform packaging and launch consent.
+
+### 8.7 Catalog install object
+
+Link 1.4 documents what Arcade Tools reads from a catalog entry's optional
+`install` object, so a new app installs without a Tools release. Tools keeps
+its compiled contract for the apps it knows; for any other app the object is
+required to install, and an entry without one (or with an invalid one) is
+shown but not installable. Unknown fields are ignored.
+
+| Field | Type | Default | Rule |
+|---|---|---|---|
+| `contract` | integer | — | Required; Tools reads `1` |
+| `executables.linux` | string | `<Name-With-Dashes>.AppImage` | A plain file name ending `.AppImage` |
+| `executables.windows` | string | `arcade-<id>.exe` | A plain file name ending `.exe` |
+| `executables.macos` | string | `arcade-<id>` | A plain file name inside `<Name>.app/Contents/MacOS` |
+| `macosBundleId` | string | `dev.arcade.<Short>` | Letters, digits, `.` and `-` |
+| `windowsRunName` | string | `Arcade<Short>` | Letters and digits (the HKCU Run value) |
+| `startAtLogin` | bool | `resident` | Whether Tools offers Start at login; never for an on-demand app |
+| `dataFolders.{linux,windows,macos}` | `[{root, path}]` | `[]` | At most 8 per OS; `root` is `config`, `data`, `cache` (Linux), `roaming`, `local` (Windows), `support`, `caches`, `preferences` (macOS); `path` is a plain relative path whose first part names Arcade |
+
+A plain file name is 1–64 characters of letters, digits, `-`, `_`, `.` and
+space, not starting with `.`, `-` or a space and not ending with a space or
+`.`. The entry's `id` must be `arcade.<lowercase letters>` and its `name`
+`Arcade <Word>`; `<Short>` is that word. Data folders are what Tools backs
+up, shows in diagnostics and deletes on "remove data", which is why each
+must name Arcade. The catalog's `schema/catalog.schema.json` and its
+validator check the same rules.
 
 ## 9. Versioning
 

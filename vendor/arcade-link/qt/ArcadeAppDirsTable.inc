@@ -29,4 +29,7 @@ static const ArcadeAppDirsRow kArcadeAppDirs[] = {
     {"arcade.tools", "tools", "Tools", "linux", {{"data", "data", "arcade-tools", ""}, {"cache", "data", "app.arcadetools", "webview"}, {"cache", "cache", "arcade-tools", ""}, {"cache", "cache", "app.arcadetools", "webview"}}, 4},
     {"arcade.tools", "tools", "Tools", "windows", {{"data", "roaming", "arcade-tools", ""}, {"data", "roaming", "app.arcadetools", ""}, {"cache", "local", "app.arcadetools", "webview"}, {"cache", "local", "arcade-tools", ""}}, 4},
     {"arcade.tools", "tools", "Tools", "macos", {{"data", "support", "arcade-tools", ""}, {"data", "support", "app.arcadetools", ""}, {"cache", "caches", "arcade-tools", ""}}, 3},
+    {"arcade.control", "control", "Control", "linux", {}, 0},
+    {"arcade.control", "control", "Control", "windows", {}, 0},
+    {"arcade.control", "control", "Control", "macos", {}, 0},
 };

@@ -458,9 +458,13 @@ int main(int argc, char **argv)
 #endif
     QMenu menu;
     // STANDARD §5.1 tray order; left click opens Shelf, right click shows this menu.
+    // Link 1.4 (SPEC §8.3): Open, Settings, Shelf's own item, then Restart and About under Troubleshooting.
     menu.addAction("Open Arcade Shelf", &controller, &Shelf::Controller::show);
-    menu.addAction("Collect from clipboard", &controller, [&controller] { controller.show(); controller.paste(); });
     menu.addAction("Settings", &controller, &Shelf::Controller::showSettings);
+    menu.addAction("Collect from clipboard", &controller, [&controller] { controller.show(); controller.paste(); });
+    QMenu *troubleshooting = menu.addMenu("Troubleshooting");
+    troubleshooting->addAction("Restart Arcade Shelf", &controller, &Shelf::Controller::restart);
+    troubleshooting->addAction("About Arcade Shelf", &controller, &Shelf::Controller::showAbout);
     menu.addSeparator();
     menu.addAction("Quit Arcade Shelf", &app, &QCoreApplication::quit);
     tray.setContextMenu(&menu);

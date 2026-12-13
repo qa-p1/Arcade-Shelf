@@ -181,7 +181,8 @@
         "arcade.wheel",
         "arcade.clipboard",
         "arcade.shelf",
-        "arcade.find"
+        "arcade.find",
+        "arcade.control"
       ]
     }
   ]

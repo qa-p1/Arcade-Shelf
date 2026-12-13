@@ -53,6 +53,17 @@ public:
     void selectedContents(QStringList ids, std::function<void(QJsonArray, ArcadeLink::Error)> callback);
     void retain(QStringList ids);
     void release();
+    // Link 1.4 ranking: one more use of each item (opened, copied, dragged out), an item's alias, forgetting both.
+    void recordUse(QStringList ids);
+    void setAlias(QString id, QString alias);
+    void clearLearned();
+    // The shortcut that shows Shelf fired (Link 1.4 app.event shortcut.used, for Tools' tour).
+    void shortcutUsed();
+    // PERF-3: shortcut to first painted frame, recorded on the UI thread and read by status on this one.
+    static void recordFirstFrame(int ms);
+    static QJsonObject firstFrameJson();
+    // search.query's answer for `params` ({query, limit}), over every collection.
+    QJsonObject searchQuery(const QJsonObject &params);
 signals:
     void snapshot(QJsonArray shelves, QJsonArray items, QString active, QJsonObject settings,
                   bool undoAvailable, qint64 ownedContentBytes);
@@ -67,9 +78,12 @@ signals:
     void pickEnded();
     void quitRequested();
     void fatalError(QString error);
+    // search.run asked to open or copy an item; the UI thread owns the desktop and the clipboard.
+    void searchRunRequested(QJsonObject item, QString action);
 
 private:
     void invoke(const QJsonObject &req, const ArcadeLink::Responder &r);
+    void searchRun(const QJsonObject &params, const ArcadeLink::Responder &r);
     void publish();
     void configureLifecycle(ArcadeLink::Server &server);
     bool busy() const;

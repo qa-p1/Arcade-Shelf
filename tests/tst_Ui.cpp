@@ -79,8 +79,9 @@ private:
         // bare requestUpdate on an idle scene renders without presenting, so
         // the wait depended on some other change landing within 2 s (macOS
         // CI found the panel idle once collapsed tiles stopped churning).
-        m_window->update();
-        QTRY_VERIFY_WITH_TIMEOUT(!frames.isEmpty(), 2000);
+        // Asked again on every poll: one request can be coalesced away while the window is still settling
+        // its size (the collapsed capsule on macOS).
+        QTRY_VERIFY_WITH_TIMEOUT((m_window->update(), !frames.isEmpty()), 2000);
     }
     void clickItem(int index, Qt::KeyboardModifiers modifiers = {})
     {
