@@ -30,9 +30,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - **Arcade Link 1.4.** The vendored Qt module and design kit are Link 1.4's.
 
 ### Fixed
--- The welcome card no longer says "Press  to open it" when Shelf has no shortcut (cleared, or taken by another app);
+- The welcome card no longer says "Press  to open it" when Shelf has no shortcut (cleared, or taken by another app);
   it points to Shortcuts instead.
- **The shortcut recorder takes any chord and says who has it.** On Windows it hears Win combinations, Print and
+- **The shortcut recorder takes any chord and says who has it.** On Windows it hears Win combinations, Print and
   chords another program already holds (Link 1.4's recorder). A chord another Arcade app uses shows "Arcade Find
   already uses Ctrl+Alt+F" with **Take it from Find**, which clears it there and registers it here; a chord Windows
   or another program holds offers **Use anyway**. Punctuation, Print, Pause and media keys register on Windows.
