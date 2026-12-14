@@ -103,7 +103,10 @@ Window {
                 visible: root.welcomeVisible
                 width: parent.width
                 title: "Welcome to Arcade Shelf"
-                text: "Drop files, text and links on Shelf to keep them for later. Press " + root.shelf.shortcut + " to open it from anywhere."
+                // A shortcut another app took (or one cleared) is empty: don't print "Press  to open it".
+                text: "Drop files, text and links on Shelf to keep them for later. " + (root.shelf.shortcut.length > 0
+                    ? "Press " + root.shelf.shortcut + " to open it from anywhere."
+                    : "Pick a key under Shortcuts to open it from anywhere.")
                 Button { text: "Got it"; onClicked: root.shelf.dismissIntro() }
             }
             Notice {
