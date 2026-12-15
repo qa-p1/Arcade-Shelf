@@ -1,0 +1,47 @@
+<!-- The Glass clips and the event table, shared with Link's Rust module (SPEC §8.8). -->
+<RCC>
+  <qresource prefix="/arcade-sounds">
+    <file alias="open.wav">../assets/sounds/glass/open.wav</file>
+    <file alias="close.wav">../assets/sounds/glass/close.wav</file>
+    <file alias="tick.wav">../assets/sounds/glass/tick.wav</file>
+    <file alias="tick-0.wav">../assets/sounds/glass/tick-0.wav</file>
+    <file alias="tick-1.wav">../assets/sounds/glass/tick-1.wav</file>
+    <file alias="tick-2.wav">../assets/sounds/glass/tick-2.wav</file>
+    <file alias="tick-3.wav">../assets/sounds/glass/tick-3.wav</file>
+    <file alias="tick-4.wav">../assets/sounds/glass/tick-4.wav</file>
+    <file alias="tick-5.wav">../assets/sounds/glass/tick-5.wav</file>
+    <file alias="nav.wav">../assets/sounds/glass/nav.wav</file>
+    <file alias="select.wav">../assets/sounds/glass/select.wav</file>
+    <file alias="sub.wav">../assets/sounds/glass/sub.wav</file>
+    <file alias="nope.wav">../assets/sounds/glass/nope.wav</file>
+    <file alias="success.wav">../assets/sounds/glass/success.wav</file>
+    <file alias="error.wav">../assets/sounds/glass/error.wav</file>
+    <file alias="none.wav">../assets/sounds/glass/none.wav</file>
+    <file alias="pop.wav">../assets/sounds/glass/pop.wav</file>
+    <file alias="dip.wav">../assets/sounds/glass/dip.wav</file>
+    <file alias="arm.wav">../assets/sounds/glass/arm.wav</file>
+    <file alias="capture.wav">../assets/sounds/glass/capture.wav</file>
+    <file alias="detect.wav">../assets/sounds/glass/detect.wav</file>
+    <file alias="go.wav">../assets/sounds/glass/go.wav</file>
+    <file alias="undo.wav">../assets/sounds/glass/undo.wav</file>
+    <file alias="copy.wav">../assets/sounds/glass/copy.wav</file>
+    <file alias="synced.wav">../assets/sounds/glass/synced.wav</file>
+    <file alias="received.wav">../assets/sounds/glass/received.wav</file>
+    <file alias="pin.wav">../assets/sounds/glass/pin.wav</file>
+    <file alias="del.wav">../assets/sounds/glass/del.wav</file>
+    <file alias="paired.wav">../assets/sounds/glass/paired.wav</file>
+    <file alias="switch-on.wav">../assets/sounds/glass/switch-on.wav</file>
+    <file alias="switch-off.wav">../assets/sounds/glass/switch-off.wav</file>
+    <file alias="sweep.wav">../assets/sounds/glass/sweep.wav</file>
+    <file alias="snip.wav">../assets/sounds/glass/snip.wav</file>
+    <file alias="notify.wav">../assets/sounds/glass/notify.wav</file>
+    <file alias="wood-show.wav">../assets/sounds/glass/wood-show.wav</file>
+    <file alias="wood-wake.wav">../assets/sounds/glass/wood-wake.wav</file>
+    <file alias="wood-drop.wav">../assets/sounds/glass/wood-drop.wav</file>
+    <file alias="wood-stack.wav">../assets/sounds/glass/wood-stack.wav</file>
+    <file alias="wood-lift.wav">../assets/sounds/glass/wood-lift.wav</file>
+    <file alias="wood-out.wav">../assets/sounds/glass/wood-out.wav</file>
+    <file alias="wood-clear.wav">../assets/sounds/glass/wood-clear.wav</file>
+    <file alias="sound-events.json">../spec/sound-events.json</file>
+  </qresource>
+</RCC>

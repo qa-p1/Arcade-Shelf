@@ -181,6 +181,7 @@ static QString besideRegistry(const QString &registry, const QString &name)
 QString Locations::catalogPath() const { return besideRegistry(registry, QStringLiteral("catalog.json")); }
 
 QString Locations::offerPrefsPath() const { return besideRegistry(registry, QStringLiteral("offers.json")); }
+QString Locations::soundPrefsPath() const { return besideRegistry(registry, QStringLiteral("sound.json")); }
 
 // ---- Catalog ----------------------------------------------------------------
 

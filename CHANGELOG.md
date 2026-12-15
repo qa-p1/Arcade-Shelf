@@ -5,6 +5,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Sounds.** A soft wooden set: opening the panel, something dragged over Shelf, an item landing, items stacked by
+  drag, one removed, the shelf cleared and an item dragged out to another app. Shelf follows "Sounds for all Arcade
+  apps" in Arcade Tools and your system's volume and mute; Settings > General > Sounds turns them on or off for
+  Shelf alone, sets the volume and turns off the frequent drag-over sound. Backups keep these choices. Shelf loads
+  the sound system only when it first makes a sound.
+
+### Changed
+- Arcade Link is vendored from `feat/sounds` (`6ac6b50`, v1.5.0 before its tag) for `ArcadeSound`.
+
 ## [1.4.0] - 2026-12-15
 
 ### Added

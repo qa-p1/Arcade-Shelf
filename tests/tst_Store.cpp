@@ -374,6 +374,31 @@ private slots:
         QVERIFY2(target.importPortable(backup, nullptr, &error), qPrintable(error));
         QCOMPARE(target.settings()["shortcut"].toString(), QString(""));
     }
+    void portableBackupKeepsSoundChoices()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        Store source(directory.path() + "/source");
+        QVERIFY(source.open());
+        const QJsonObject sound{{"enabled", false}, {"volume", 50}};
+        QVERIFY(source.saveSettings({{"sound", sound}}));
+        const QString backup = directory.path() + "/sound.arcade-shelf";
+        QString error;
+        QVERIFY2(source.exportPortable(backup, false, nullptr, nullptr, &error), qPrintable(error));
+        Store target(directory.path() + "/target");
+        QVERIFY(target.open());
+        QVERIFY2(target.importPortable(backup, nullptr, &error), qPrintable(error));
+        QCOMPARE(target.settings()["sound"].toObject(), sound);
+        int index = 0;
+        for (const QJsonValue &bad : {QJsonValue("loud"), QJsonValue(QJsonObject{{"volume", 200}}), QJsonValue(QJsonObject{{"enabled", "yes"}}),
+                                      QJsonValue(QJsonObject{{"pitch", true}})}) {
+            Store broken(directory.path() + "/broken" + QString::number(index));
+            QVERIFY(broken.open());
+            QVERIFY(broken.saveSettings({{"sound", bad}}));
+            QVERIFY2(!broken.exportPortable(directory.path() + "/broken" + QString::number(index++) + ".arcade-shelf", false, nullptr, nullptr, &error),
+                     qPrintable(QJsonDocument(QJsonObject{{"sound", bad}}).toJson(QJsonDocument::Compact)));
+        }
+    }
     void portableSettingsRoundTripAndOptionalOwnedContent()
     {
         QTemporaryDir d;

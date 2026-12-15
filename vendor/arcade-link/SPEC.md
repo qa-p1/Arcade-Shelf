@@ -1105,6 +1105,40 @@ up, shows in diagnostics and deletes on "remove data", which is why each
 must name Arcade. The catalog's `schema/catalog.schema.json` and its
 validator check the same rules.
 
+### 8.8 Sounds
+
+Link 1.5 gives every app one set of short interface sounds (the Glass voice; Shelf uses a wood set) and one way to
+play them, so the suite sounds like one product and never gets in the way. Sounds are optional: an app without them
+still conforms. An app that plays any MUST use Link's `sound` module (Rust `arcade_link::sound::Sounds`, Qt
+`ArcadeLink::ArcadeSound`) and only the event ids in `spec/sound-events.json` (ARCADE_APP.md SND-1).
+
+**Events.** `spec/sound-events.json` names every event as `<app>.<moment>` with its clip (`assets/sounds/glass/`,
+mono 48 kHz 16-bit, rendered by `tools/sounds`), a level (`normal` or `frequent`), a label for people (the Windows
+Sound panel shows it), and optionally `variants` (e.g. `wheel.hover` ticks), `min_interval_ms` and `offscreen`.
+`arcade-link sound list [--app <id>]` prints them; `arcade-link sound play <event>` plays one.
+
+**Rules** (in the table, pinned by `spec/vectors/sound.json` for both toolkits). An event is dropped when sounds are
+off, the volume is 0, the OS turned interface sounds off, it is `frequent` and Frequent sounds are off, it is
+`offscreen` and the OS is in Do Not Disturb, it comes within 1500 ms of the app's start, the same event played in the
+last 60 ms, its `min_interval_ms` has not passed, or 4 sounds already played in the last 100 ms. Otherwise it plays at
+`volume / 100 × level × decay`, where `frequent` is 0.6 and each repeat of the same event within 2 s lowers decay by
+0.15 (floor 0.3). Sounds only follow a user action or a genuinely new event: never on start, restore, background
+refresh or replayed history, and always on top of a visible change.
+
+**Settings.** `<registry>/../sound.json` (beside the registry, §2) holds the suite value `{schema: 1, enabled: true,
+volume: 60, frequent: true}`; Arcade Tools' Sounds switch writes it atomically and unknown fields survive. Each app
+keeps its own override under `sound` in its settings, each field optional; a missing field follows the suite. Apps
+read the suite file when they play, so a change applies without a restart.
+
+**Following the OS.** Output goes to the default device through the desktop's event-sound path, so system volume
+and mute apply with no extra code. Linux: libcanberra (`media.role=event`, the System Sounds slider), else
+libpulse-simple, else silent, all loaded at run time; GIO `org.gnome.desktop.sound event-sounds` false turns sounds
+off and `org.gnome.desktop.notifications show-banners` false is Do Not Disturb; `input-feedback-sounds` is not read
+because GNOME ships it off. Windows: each event is registered under `HKCU\AppEvents\Schemes\Apps\<app id>` (the
+Sound panel can change or blank it), the No Sounds scheme turns sounds off, and `SHQueryUserNotificationState` busy,
+presentation and quiet-time states are Do Not Disturb. macOS: `com.apple.sound.uiaudio.enabled` false turns sounds off;
+Focus is not readable, so `offscreen` events always play. `arcade-link sound status` prints what Link reads.
+
 ## 9. Versioning
 
 - The protocol version is negotiated in `hello`. Version 1 is frozen; a

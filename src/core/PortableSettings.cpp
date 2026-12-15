@@ -163,7 +163,7 @@ QJsonObject portablePreferences(const QJsonObject &settings)
     for (const QString &key : {QStringLiteral("theme"), QStringLiteral("alwaysOnTop"), QStringLiteral("reducedMotion"),
                                QStringLiteral("quotaBytes"), QStringLiteral("retentionDays"), QStringLiteral("thumbnailQuotaBytes"),
                                QStringLiteral("linkEnabled"), QStringLiteral("shortcut"), QStringLiteral("peers"),
-                               QStringLiteral("backdrop"), QStringLiteral("hoverPeek")}) {
+                               QStringLiteral("backdrop"), QStringLiteral("hoverPeek"), QStringLiteral("sound")}) {
         if (settings.contains(key)) result.insert(key, settings.value(key));
     }
     return result;
@@ -175,7 +175,7 @@ bool validatePortablePreferences(const QJsonObject &preferences, QString *error)
         QStringLiteral("theme"), QStringLiteral("alwaysOnTop"), QStringLiteral("reducedMotion"),
         QStringLiteral("quotaBytes"), QStringLiteral("retentionDays"), QStringLiteral("thumbnailQuotaBytes"),
         QStringLiteral("linkEnabled"), QStringLiteral("shortcut"), QStringLiteral("peers"),
-        QStringLiteral("backdrop"), QStringLiteral("hoverPeek")};
+        QStringLiteral("backdrop"), QStringLiteral("hoverPeek"), QStringLiteral("sound")};
     for (auto it = preferences.begin(); it != preferences.end(); ++it) {
         if (!allowed.contains(it.key())) {
             *error = QStringLiteral("The backup contains an unsupported preference.");
@@ -196,6 +196,21 @@ bool validatePortablePreferences(const QJsonObject &preferences, QString *error)
         }
     }
     qint64 ignored = 0;
+    if (preferences.contains(QStringLiteral("sound"))) {
+        // Shelf's own sound choices (Link SPEC §8.8); a missing choice follows all Arcade apps.
+        const auto sound = preferences.value(QStringLiteral("sound"));
+        bool valid = sound.isObject();
+        const auto choices = sound.toObject();
+        for (auto it = choices.begin(); valid && it != choices.end(); ++it) {
+            if (it.key() == QLatin1String("enabled") || it.key() == QLatin1String("frequent")) valid = it.value().isBool();
+            else if (it.key() == QLatin1String("volume")) valid = numericInteger(it.value(), 0, 100);
+            else valid = false;
+        }
+        if (!valid) {
+            *error = QStringLiteral("The backup contains an invalid sound preference.");
+            return false;
+        }
+    }
     if (preferences.contains(QStringLiteral("quotaBytes")) && !numericInteger(preferences.value(QStringLiteral("quotaBytes")), 0, MaxOwnedBytes, &ignored)) {
         *error = QStringLiteral("The backup contains an invalid storage quota.");
         return false;

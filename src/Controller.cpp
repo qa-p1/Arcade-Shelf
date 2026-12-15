@@ -1,4 +1,5 @@
 #include "Controller.h"
+#include "ArcadeSound.h"
 #include "ArcadeInstall.h"
 #include "ArcadePaths.h"
 #include "core/ShelfSearch.h"
@@ -40,6 +41,16 @@ Controller::Controller(QString root, bool background, QObject *parent)
     connect(&m_hotkeyRecorder, &ArcadeLink::Hotkeys::Recorder::cleared, this, &Controller::hotkeyCleared);
     connect(&m_thread, &QThread::finished, m_service, &QObject::deleteLater);
     connect(&m_backdrop, &Backdrop::changed, this, &Controller::changed);
+    // The sound player starts with the first sound; its startup quiet counts from launch.
+    m_soundClock.start();
+    m_sounds.setStarter([this] {
+        return new ArcadeLink::ArcadeSound(AppId, ArcadeLink::Locations::discover(), ArcadeLink::systemSoundOutput(AppId), -m_soundClock.elapsed(),
+                                           ArcadeLink::readOsSoundGates, this);
+    });
+    connect(&m_desktop, &Desktop::dragFinished, this, [this](int action) {
+        m_sounds.draggedOut(!m_droppedInside && action != int(Qt::IgnoreAction));
+        m_droppedInside = false;
+    });
     connect(m_service, &Service::snapshot, this, [this](QJsonArray collections, QJsonArray content, QString active, QJsonObject settings, bool undo, qint64 ownedContentBytes) {
         const bool first = !m_snapshotReceived;
         m_snapshotReceived = true;
@@ -48,6 +59,7 @@ Controller::Controller(QString root, bool background, QObject *parent)
         const QString oldActive = m_active;
         const bool contentsChanged = m_items != content || m_active != active;
         const bool collectionsChanged = m_shelves != collections;
+        m_sounds.itemsChanged(int(m_items.size()), int(content.size()), oldActive == active);
         m_shelves = collections;
         m_items = content;
         m_active = active;
@@ -62,6 +74,7 @@ Controller::Controller(QString root, bool background, QObject *parent)
         // other preferences when acknowledgements arrive asynchronously.
         for (auto it = m_pendingSettings.begin(); it != m_pendingSettings.end(); ++it)
             m_settings[it.key()] = it.value();
+        m_sounds.apply(m_settings["sound"].toObject());
         if (oldActive != active) {
             m_selected.clear();
             m_anchor.clear();
@@ -271,6 +284,7 @@ bool Controller::eventFilter(QObject *watched, QEvent *event)
     if (event->type() == QEvent::WindowActivate && m_expanded) QMetaObject::invokeMethod(m_service, &Service::refresh);
     if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove) {
         auto *drag = static_cast<QDragMoveEvent *>(event);
+        if (event->type() == QEvent::DragEnter && !drag->mimeData()->hasFormat("application/x-arcade-shelf-items")) m_sounds.dragEntered();
         const bool image = drag->mimeData()->hasImage() && !drag->mimeData()->hasUrls();
         setNativeDragHover(image);
         if (image) {
@@ -287,6 +301,7 @@ bool Controller::eventFilter(QObject *watched, QEvent *event)
             const auto marker = QJsonDocument::fromJson(mime->data("application/x-arcade-shelf-items")).object();
             const QString profile = QString::fromLatin1(QCryptographicHash::hash(m_root.toUtf8(), QCryptographicHash::Sha256).toHex());
             if (marker["profile"].toString() == profile) {
+                m_droppedInside = true;
                 QString before;
                 QVariant beforeValue;
                 QMetaObject::invokeMethod(m_window, "itemBeforeAt", Q_RETURN_ARG(QVariant, beforeValue), Q_ARG(QVariant, drop->position().x()), Q_ARG(QVariant, drop->position().y()));
@@ -302,6 +317,7 @@ bool Controller::eventFilter(QObject *watched, QEvent *event)
                     for (const auto &id : moving) order.insert(index++, id);
                     const auto active = m_active;
                     QMetaObject::invokeMethod(m_service, [this, active, order] { m_service->reorder(active, order); });
+                    m_sounds.stacked();
                 }
                 drop->setDropAction(Qt::CopyAction);
                 drop->accept();
@@ -421,6 +437,7 @@ void Controller::saveSetting(QString key, QJsonValue value)
     if (m_settings[key] == value) return;
     m_settings[key] = value;
     m_pendingSettings[key] = value;
+    if (key == "sound") m_sounds.apply(value.toObject());
     const QJsonObject patch{{key, value}};
     QMetaObject::invokeMethod(m_service, [this, patch] { m_service->saveSettings(patch); });
     emit changed();
@@ -592,7 +609,10 @@ void Controller::show()
         m_window->raise();
         m_window->requestActivate();
     }
-    if (opening) alignWindow();
+    if (opening) {
+        alignWindow();
+        m_sounds.shown();
+    }
     QMetaObject::invokeMethod(m_service, &Service::refresh);
 }
 void Controller::peek()
@@ -644,6 +664,7 @@ void Controller::acceptDrop(QVariant urls, QString text, QString html)
         feedback("Couldn't collect this. Shelf keeps files, folders, images, text and links.");
         return;
     }
+    m_sounds.dropStarted();
     QMetaObject::invokeMethod(m_service, [this, inputs] {
         QJsonArray normalized;
         QStringList generated;
@@ -683,6 +704,7 @@ void Controller::stageImage(QImage image)
         feedback("This image exceeds the storage limit.");
         return;
     }
+    m_sounds.dropStarted();
     QMetaObject::invokeMethod(m_service, [this, image] {
         const QString dir = ArcadeLink::Locations::discover().handoff + "/" + QUuid::createUuid().toString(QUuid::Id128);
         if (!ArcadeLink::ensurePrivateDir(dir)) {
@@ -775,6 +797,7 @@ void Controller::removeSelected()
 {
     if (m_picking) return;
     auto ids = selectedIds();
+    m_sounds.removed(int(ids.size()), int(m_items.size()));
     QMetaObject::invokeMethod(m_service, [this, ids] { m_service->remove(ids); });
     clearSelection();
 }
@@ -887,6 +910,7 @@ void Controller::dragSelected()
         contents = m_dragContent;
     }
     recordUse(selectedIds());
+    m_droppedInside = false;
     contents << QJsonObject{{"type", "structured/shelf-reorder"}, {"data", QJsonObject{{"profile", QString::fromLatin1(QCryptographicHash::hash(m_root.toUtf8(), QCryptographicHash::Sha256).toHex())}, {"ids", QJsonArray::fromStringList(selectedIds())}}}};
     m_desktop.startDrag(m_window, contents);
 }
@@ -899,6 +923,7 @@ void Controller::reorderItem(QString id, QString before)
     ids.insert(at < 0 ? ids.size() : at, id);
     auto active = m_active;
     QMetaObject::invokeMethod(m_service, [this, active, ids] { m_service->reorder(active, ids); });
+    m_sounds.stacked();
 }
 void Controller::createShelf(QString name, bool temporary)
 {
@@ -1164,6 +1189,10 @@ void Controller::setRetention(int days)
 void Controller::setQuota(int mb)
 {
     if (mb >= 1 && mb <= 4000) saveSetting("quotaBytes", qint64(mb) * 1024 * 1024);
+}
+void Controller::setSound(QString key, QVariant value)
+{
+    saveSetting("sound", ShelfSounds::withChoice(m_settings["sound"].toObject(), key, value));
 }
 void Controller::setStartAtLogin(bool value)
 {

@@ -1,0 +1,291 @@
+{
+  "schema": 1,
+  "voice": "glass",
+  "rules": {
+    "dedupe_ms": 60,
+    "repeat_window_ms": 2000,
+    "repeat_step": 0.15,
+    "repeat_floor": 0.3,
+    "frequent_gain": 0.6,
+    "startup_quiet_ms": 1500,
+    "burst_window_ms": 100,
+    "burst_max": 4
+  },
+  "events": {
+    "wheel.open": {
+      "clip": "open",
+      "level": "normal",
+      "label": "Wheel appears (key held)"
+    },
+    "wheel.hover": {
+      "clip": "tick",
+      "level": "frequent",
+      "variants": [
+        "tick-0",
+        "tick-1",
+        "tick-2",
+        "tick-3",
+        "tick-4",
+        "tick-5"
+      ],
+      "label": "Pointer crosses a slice"
+    },
+    "wheel.select": {
+      "clip": "select",
+      "level": "normal",
+      "label": "Action picked on release"
+    },
+    "wheel.cancel": {
+      "clip": "close",
+      "level": "normal",
+      "label": "Released in the middle"
+    },
+    "wheel.sub": {
+      "clip": "sub",
+      "level": "normal",
+      "label": "Slice opens a sub-wheel"
+    },
+    "wheel.disabled": {
+      "clip": "nope",
+      "level": "normal",
+      "label": "Released on a disabled slice"
+    },
+    "find.open": {
+      "clip": "open",
+      "level": "normal",
+      "label": "Search window opens"
+    },
+    "find.nav": {
+      "clip": "nav",
+      "level": "frequent",
+      "label": "Arrow keys move through results"
+    },
+    "find.none": {
+      "clip": "none",
+      "level": "normal",
+      "label": "List goes empty"
+    },
+    "find.launch": {
+      "clip": "select",
+      "level": "normal",
+      "label": "File opened"
+    },
+    "find.copy": {
+      "clip": "copy",
+      "level": "normal",
+      "label": "Path copied"
+    },
+    "find.reveal": {
+      "clip": "sub",
+      "level": "normal",
+      "label": "Shown in folder"
+    },
+    "find.close": {
+      "clip": "close",
+      "level": "normal",
+      "label": "Closed with Esc"
+    },
+    "look.open": {
+      "clip": "pop",
+      "level": "frequent",
+      "label": "Preview opens"
+    },
+    "look.close": {
+      "clip": "dip",
+      "level": "frequent",
+      "label": "Preview closes"
+    },
+    "look.next": {
+      "clip": "nav",
+      "level": "frequent",
+      "label": "Next file"
+    },
+    "look.fail": {
+      "clip": "none",
+      "level": "normal",
+      "label": "File type it can't preview"
+    },
+    "lens.arm": {
+      "clip": "arm",
+      "level": "normal",
+      "label": "Selection starts"
+    },
+    "lens.snap": {
+      "clip": "tick",
+      "level": "normal",
+      "label": "Snaps to a window edge"
+    },
+    "lens.capture": {
+      "clip": "capture",
+      "level": "normal",
+      "label": "Region captured"
+    },
+    "lens.detect": {
+      "clip": "detect",
+      "level": "normal",
+      "label": "Text or QR found"
+    },
+    "lens.done": {
+      "clip": "success",
+      "level": "normal",
+      "label": "Action finished"
+    },
+    "lens.fail": {
+      "clip": "error",
+      "level": "normal",
+      "label": "Nothing found"
+    },
+    "box.start": {
+      "clip": "go",
+      "level": "normal",
+      "label": "Task started"
+    },
+    "box.step": {
+      "clip": "nav",
+      "level": "frequent",
+      "label": "Each batch item done"
+    },
+    "box.done": {
+      "clip": "success",
+      "level": "normal",
+      "label": "Long task finished"
+    },
+    "box.quick": {
+      "clip": "pop",
+      "level": "normal",
+      "label": "Instant task finished"
+    },
+    "box.undo": {
+      "clip": "undo",
+      "level": "normal",
+      "label": "Undo"
+    },
+    "box.fail": {
+      "clip": "error",
+      "level": "normal",
+      "label": "Task failed"
+    },
+    "clipboard.copy": {
+      "clip": "copy",
+      "level": "frequent",
+      "label": "User copies"
+    },
+    "clipboard.synced": {
+      "clip": "synced",
+      "level": "normal",
+      "min_interval_ms": 4000,
+      "label": "Reached another device"
+    },
+    "clipboard.received": {
+      "clip": "received",
+      "level": "normal",
+      "offscreen": true,
+      "label": "Arrived from another device"
+    },
+    "clipboard.paste": {
+      "clip": "select",
+      "level": "normal",
+      "label": "Pasted from history"
+    },
+    "clipboard.pin": {
+      "clip": "pin",
+      "level": "normal",
+      "label": "Item pinned"
+    },
+    "clipboard.delete": {
+      "clip": "del",
+      "level": "normal",
+      "label": "Item deleted"
+    },
+    "clipboard.paired": {
+      "clip": "paired",
+      "level": "hero",
+      "label": "Device paired by QR"
+    },
+    "clipboard.pairfail": {
+      "clip": "error",
+      "level": "normal",
+      "label": "Pairing failed"
+    },
+    "shelf.show": {
+      "clip": "wood-show",
+      "level": "normal",
+      "label": "Shelf appears"
+    },
+    "shelf.hover": {
+      "clip": "wood-wake",
+      "level": "frequent",
+      "label": "Item dragged over it"
+    },
+    "shelf.drop": {
+      "clip": "wood-drop",
+      "level": "normal",
+      "label": "Item dropped"
+    },
+    "shelf.group": {
+      "clip": "wood-stack",
+      "level": "normal",
+      "label": "Dropped onto an item"
+    },
+    "shelf.remove": {
+      "clip": "wood-lift",
+      "level": "normal",
+      "label": "Item removed"
+    },
+    "shelf.out": {
+      "clip": "wood-out",
+      "level": "normal",
+      "label": "Dragged out to another app"
+    },
+    "shelf.clear": {
+      "clip": "wood-clear",
+      "level": "normal",
+      "label": "Shelf cleared"
+    },
+    "control.end": {
+      "clip": "snip",
+      "level": "normal",
+      "label": "Process ended"
+    },
+    "control.toggle": {
+      "clip": "switch-on",
+      "level": "frequent",
+      "variants": [
+        "switch-off",
+        "switch-on"
+      ],
+      "label": "Startup item on or off"
+    },
+    "control.clean": {
+      "clip": "sweep",
+      "level": "normal",
+      "label": "Storage cleaned"
+    },
+    "control.uninstall": {
+      "clip": "success",
+      "level": "normal",
+      "label": "Uninstall finished"
+    },
+    "tools.available": {
+      "clip": "notify",
+      "level": "normal",
+      "offscreen": true,
+      "label": "Update available"
+    },
+    "tools.done": {
+      "clip": "success",
+      "level": "normal",
+      "label": "Update or install finished"
+    },
+    "tools.rollback": {
+      "clip": "undo",
+      "level": "normal",
+      "label": "Rolled back"
+    },
+    "tools.fail": {
+      "clip": "error",
+      "level": "normal",
+      "label": "Update failed"
+    }
+  }
+}

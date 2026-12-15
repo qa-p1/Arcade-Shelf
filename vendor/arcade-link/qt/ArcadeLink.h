@@ -69,6 +69,8 @@ struct Locations {
     QString catalogPath() const;
     // The user's choices about offers (offers.json), next to the registry folder.
     QString offerPrefsPath() const;
+    // The suite sound switch, volume and frequent toggle (sound.json), next to the registry folder.
+    QString soundPrefsPath() const;
 };
 
 // The shared app list (SPEC §3.1), from Arcade-catalog's catalog.json, kept by Arcade Tools at
