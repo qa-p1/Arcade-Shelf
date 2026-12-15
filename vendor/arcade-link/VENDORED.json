@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/qa-p1/Arcade-Link",
   "arcadeLink": "v0.3.0 (protocol 1)",
-  "commit": "6ac6b50faa00149b79ad8852aafd754df608674a",
+  "commit": "865d0e41f299f79e57a991c4efd858f8caf895cf",
   "license": "MIT OR Apache-2.0",
   "files": {
     "Cargo.toml": "fc7d3531882d5e38ee3a2003da15a585de93c1c5e34a55f5e3f939e0210c1a26",

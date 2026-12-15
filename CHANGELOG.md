@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-15
+
 ### Added
 - **Sounds.** A soft wooden set: opening the panel, something dragged over Shelf, an item landing, items stacked by
   drag, one removed, the shelf cleared and an item dragged out to another app. Shelf follows "Sounds for all Arcade
@@ -13,7 +15,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
   the sound system only when it first makes a sound.
 
 ### Changed
-- Arcade Link is vendored from `feat/sounds` (`6ac6b50`, v1.5.0 before its tag) for `ArcadeSound`.
+- Arcade Link is vendored from tag `v1.5.0` for `ArcadeSound`.
 
 ## [1.4.0] - 2026-12-15
 
