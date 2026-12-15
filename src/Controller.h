@@ -5,6 +5,7 @@
 #include "platform/Backdrop.h"
 #include "platform/FullscreenGuard.h"
 #include "ArcadeTrayHost.h"
+#include "ArcadeHotkeys.h"
 #include <QDir>
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
@@ -12,6 +13,7 @@
 #include <QThread>
 #include <QVariantList>
 #include <QWindow>
+#include <QElapsedTimer>
 
 namespace Shelf {
 // The QML root receives the one instance as `required property ShelfController shelf`.
@@ -35,7 +37,13 @@ class Controller : public QObject {
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY changed)
     Q_PROPERTY(QString shortcut READ shortcut WRITE setShortcut NOTIFY changed)
+    Q_PROPERTY(QString defaultShortcut READ defaultShortcut CONSTANT)
     Q_PROPERTY(QString shortcutWarning READ shortcutWarning NOTIFY changed)
+    // The conflict for a chord just recorded (Link 1.4, SPEC 8.5): Hotkeys::Conflict::toVariantMap(), or empty.
+    Q_PROPERTY(QVariantMap shortcutConflict READ shortcutConflict NOTIFY changed)
+    // Windows: a low-level-hook recorder (Win combinations, chords other programs hold). Elsewhere
+    // startHotkeyRecording() returns false and QML's key events are used.
+    Q_PROPERTY(QString hotkeyHeld READ hotkeyHeld NOTIFY hotkeyHeldChanged)
     Q_PROPERTY(QString platformStatus READ platformStatus NOTIFY changed)
     Q_PROPERTY(QString dockEdge READ dockEdge NOTIFY changed)
     // The remembered edge, also while the panel is open (empty when floating).
@@ -87,8 +95,18 @@ public:
     QString filter() const { return m_filter; }
     QString message() const { return m_message; }
     QString theme() const { return m_settings["theme"].toString("system"); }
-    QString shortcut() const { return m_settings["shortcut"].toString("Ctrl+Alt+S"); }
+    QString defaultShortcut() const { return Store::defaultShortcut(); }
+    QString shortcut() const { return m_settings["shortcut"].toString(Store::PreviousDefaultShortcut); }
     QString shortcutWarning() const;
+    QVariantMap shortcutConflict() const { return m_pendingConflict.isConflict() ? m_pendingConflict.toVariantMap() : QVariantMap{}; }
+    QString hotkeyHeld() const { return m_hotkeyRecorder.held(); }
+    Q_INVOKABLE bool startHotkeyRecording() { return m_hotkeyRecorder.start(); }
+    Q_INVOKABLE void stopHotkeyRecording() { m_hotkeyRecorder.stop(); }
+    // A recorded chord: saved when it is free, otherwise held until overwriteShortcut() or dismissShortcutConflict().
+    Q_INVOKABLE void proposeShortcut(QString value);
+    // "Take it from <App>" (the peer clears its binding, then Shelf registers the chord again) or "Use anyway".
+    Q_INVOKABLE void overwriteShortcut();
+    Q_INVOKABLE void dismissShortcutConflict();
     QString platformStatus() const { return m_desktop.shortcutStatus(); }
     // Preserve the user's edge while the panel is open; only the compact tab
     // exposes it to QML. Closing the panel returns to the same edge.
@@ -144,6 +162,12 @@ public:
     Q_INVOKABLE void openItem(QString id);
     Q_INVOKABLE void revealItem(QString id);
     Q_INVOKABLE void copySelected(QString mode = "content");
+    // The user's own word for an item (Link 1.4): typing it in the filter or in Find finds that item first.
+    Q_INVOKABLE QString aliasOf(QString id) const;
+    Q_INVOKABLE void setAlias(QString id, QString alias);
+    Q_INVOKABLE void clearLearned();
+    // The welcome and What's new cards go once dismissed.
+    Q_INVOKABLE void dismissIntro();
     Q_INVOKABLE void dragSelected();
     Q_INVOKABLE void reorderItem(QString id, QString beforeId);
     Q_INVOKABLE void createShelf(QString name, bool temporary = false);
@@ -163,6 +187,8 @@ public:
     Q_INVOKABLE void confirmPick();
     Q_INVOKABLE void cancelPick();
     Q_INVOKABLE void showSettings();
+    // Settings on its About page (the tray's Troubleshooting > About Arcade Shelf).
+    Q_INVOKABLE void showAbout();
     Q_INVOKABLE void newCollectionFromTray();
     Q_INVOKABLE void restart();
     Q_INVOKABLE void openLogsFolder();
@@ -186,6 +212,11 @@ public:
     Q_INVOKABLE void setStartAtLogin(bool value);
 signals:
     void changed();
+    void hotkeyHeldChanged();
+    void hotkeyRecorded(QString sequence);
+    void hotkeyInvalid(QString reason);
+    void hotkeyCancelled();
+    void hotkeyCleared();
     void itemsChanged();
     void shelvesChanged();
     void pulse();
@@ -193,9 +224,13 @@ signals:
     void newCollectionRequested();
     // Bring an already open Settings window to the front.
     void settingsRaiseRequested();
+    void settingsPageRequested(int page);
 
 private:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    void openObject(const QJsonObject &item);
+    void copyIds(const QStringList &ids, QString mode);
+    void recordUse(const QStringList &ids);
     void stageImage(QImage image);
     void prepareSelection();
     void saveSetting(QString key, QJsonValue value);
@@ -219,6 +254,9 @@ private:
     QWindow *m_window = nullptr;
     QString m_root, m_active, m_filter, m_message, m_anchor, m_dock;
     QJsonArray m_items, m_shelves;
+    // PERF-3: from the shortcut to the panel's first painted frame.
+    QElapsedTimer m_firstFrameClock;
+    QMetaObject::Connection m_frameConnection;
     // Qt Quick reference sequences can call the getter for every indexed read.
     // Keep the converted, filtered list shared until its actual inputs change.
     mutable QVariantList m_itemsCache;
@@ -228,6 +266,9 @@ private:
     qint64 m_ownedContentBytes = 0;
     ArcadeLink::ArcadeTrayHost m_trayHost{ArcadeLink::Locations::discover(), AppId, this};
     QString m_appliedShortcut;
+    QString m_pendingShortcut;
+    ArcadeLink::Hotkeys::Conflict m_pendingConflict;
+    ArcadeLink::Hotkeys::Recorder m_hotkeyRecorder;
     QSet<QString> m_selected;
     QStringList m_pickTypes;
     bool m_startAtLogin = false;

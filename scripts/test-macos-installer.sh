@@ -9,7 +9,12 @@ SHELF_TEST_ROOT=$(mktemp -d "$RUNNER_TEMP/shelf-macos-install.XXXXXX")
 SHELF_TEST_MOUNT="$SHELF_TEST_ROOT/dmg"
 mkdir -p "$SHELF_TEST_MOUNT" "$SHELF_TEST_ROOT/download" "$SHELF_TEST_ROOT/profile"
 trap 'hdiutil detach "$SHELF_TEST_MOUNT" >/dev/null 2>&1 || true; rm -rf "$SHELF_TEST_ROOT"' EXIT HUP INT TERM
-hdiutil attach "$SHELF_TEST_DMG" -readonly -nobrowse -mountpoint "$SHELF_TEST_MOUNT"
+# hdiutil on CI runners sometimes answers "Resource temporarily unavailable"; try again.
+for attempt in 1 2 3 4 5; do
+  hdiutil attach "$SHELF_TEST_DMG" -readonly -nobrowse -mountpoint "$SHELF_TEST_MOUNT" && break
+  [ "$attempt" -lt 5 ] || exit 1
+  sleep $((attempt * 3))
+done
 ditto "$SHELF_TEST_MOUNT/Arcade Shelf.app" "$SHELF_TEST_ROOT/download/Arcade Shelf.app"
 export ARCADE_HOME="$SHELF_TEST_ROOT/arcade" ARCADE_SHELF_HOME="$SHELF_TEST_ROOT/profile" ARCADE_NO_INSTALL_PROMPT=1
 printf '%s\n' 'retain settings and content' > "$ARCADE_SHELF_HOME/keep.txt"

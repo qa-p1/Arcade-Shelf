@@ -33,6 +33,11 @@ private slots:
         QVERIFY(QDir::isAbsolutePath(m["logs"].toString()));
         QVERIFY((QStringList{"dev", "manual", "appimage", "macos-bundle", "windows-installer"}.contains(m["install"].toString())));
         QCOMPARE(manifest(true, "ctrl + alt + s")["shortcuts"].toArray().first().toObject()["accelerator"].toString(), QString("Ctrl+Alt+S"));
+        // SPEC 8.5: a cleared shortcut is still listed, with an empty accelerator.
+        const QJsonArray cleared = manifest(true, "")["shortcuts"].toArray();
+        QCOMPARE(cleared.size(), 1);
+        QCOMPARE(cleared.first().toObject()["id"].toString(), QString("show-shelf"));
+        QVERIFY(cleared.first().toObject()["accelerator"].toString().isEmpty());
     }
     // Box's Flows start on item.added: the files just added, else a link or text.
     void addedEventCarriesFilesThenLinkOrText()
@@ -55,6 +60,50 @@ private slots:
         QCOMPARE(Service::addedEvent(store, link.addedIds), (QJsonObject{{"url", "https://example.com/"}}));
         QVERIFY(Service::addedEvent(store, {}).isEmpty());
         QCOMPARE(manifest()["events"].toArray().first().toObject()["id"].toString(), QString("item.added"));
+    }
+    // Link 1.4: Shelf is a live search provider while connections are on, and shelf.add is the suite's keep job.
+    void searchProviderOverTheWire()
+    {
+        QCOMPARE(manifest()["search"].toObject()["mode"].toString(), QString("live"));
+        QVERIFY(!manifest(false).contains("search"));
+        QCOMPARE(publicActions()[0].toObject()["job"].toString(), QString("item.keep"));
+        QVERIFY(manifest()["events"].toArray().contains(QJsonObject{{"id", "shortcut.used"}, {"title", "Arcade Shelf shortcut pressed"}}));
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        qputenv("ARCADE_HOME", (root.path() + "/link").toUtf8());
+        qputenv("ARCADE_DEV_BUILD", "1");
+        Service service(root.path() + "/shelf");
+        service.start();
+        service.add(QJsonArray{ArcadeLink::textContent("text/plain", "Quarterly numbers\nall of them"),
+                               ArcadeLink::textContent("text/url", "https://example.com/report")});
+        QSignalSpy runs(&service, &Service::searchRunRequested);
+        QJsonArray found, none;
+        QJsonObject status;
+        Error queryError, runError, missingError, actionError;
+        worker([&] {
+            auto client = Client::connect(Locations::discover(), AppId, "arcade.find", "1", 1000, &queryError);
+            if (!client) return;
+            found = client->searchQuery("quarterly", "arcade.find", 8, 2000, &queryError);
+            none = client->searchQuery("", "arcade.find", 8, 2000, &queryError);
+            if (!found.isEmpty()) {
+                client->searchRun(found.first().toObject()["id"].toString(), "copy", "arcade.find", &runError);
+                client->searchRun(found.first().toObject()["id"].toString(), "explode", "arcade.find", &actionError);
+            }
+            client->searchRun(QString("no-such-item"), "open", "arcade.find", &missingError);
+            status = client->call("app.status", {}, &queryError).toObject();
+        });
+        QVERIFY2(!queryError.isError(), qPrintable(queryError.message));
+        QCOMPARE(found.size(), 1);
+        QCOMPARE(found.first().toObject()["title"].toString(), QString("Quarterly numbers"));
+        QCOMPARE(found.first().toObject()["kind"].toString(), QString("shelf-item"));
+        QVERIFY(none.isEmpty());
+        QVERIFY2(!runError.isError(), qPrintable(runError.message));
+        QTRY_COMPARE(runs.size(), 1);
+        QCOMPARE(runs.first().at(1).toString(), QString("copy"));
+        QVERIFY(missingError.isNotFound());
+        QVERIFY(actionError.isNotFound());
+        QVERIFY(status["status"].toObject().contains("firstFrameMs"));
+        service.stop();
     }
     void hubMethodsAndPortableHandoff()
     {

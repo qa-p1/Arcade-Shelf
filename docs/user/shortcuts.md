@@ -2,7 +2,7 @@
 
 | Action | Linux | Windows | macOS |
 | --- | --- | --- | --- |
-| Show or toggle Arcade Shelf | Ctrl+Alt+S | Ctrl+Alt+S | ⌃⌥S |
+| Show or toggle Arcade Shelf | Ctrl+Alt+S | Ctrl+Alt+S | ⌥⌘S |
 
 ## Collection and items
 

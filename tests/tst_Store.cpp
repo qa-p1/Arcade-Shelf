@@ -1,4 +1,5 @@
 #include "core/Store.h"
+#include "core/ShelfSearch.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QDateTime>
@@ -7,6 +8,7 @@
 #include <QJsonDocument>
 #include <QProcess>
 #include <QSqlQuery>
+#include <QSysInfo>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUuid>
@@ -137,6 +139,71 @@ private slots:
         else qputenv("ARCADE_HOME", m_oldHome);
     }
 
+    // A new install starts with this platform's shortcut and the welcome; an older database keeps what it had.
+    void newInstallsGetThePlatformShortcutAndTheWelcome()
+    {
+        QTemporaryDir d;
+        QString error;
+        {
+            Store store(d.path() + "/store");
+            QVERIFY2(store.open(&error), qPrintable(error));
+            QCOMPARE(store.settings()["shortcut"].toString(), Store::defaultShortcut());
+            QCOMPARE(store.settings()["welcomeSeen"], QJsonValue(false));
+            QVERIFY(store.saveSettings({{"welcomeSeen", true}}));
+        }
+        Store again(d.path() + "/store");
+        QVERIFY2(again.open(&error), qPrintable(error));
+        QCOMPARE(again.settings()["welcomeSeen"], QJsonValue(true));
+        const bool macos = QSysInfo::productType() == QLatin1String("macos") || QSysInfo::productType() == QLatin1String("osx");
+        QCOMPARE(Store::defaultShortcut(), macos ? QString("Alt+Super+S") : QString("Ctrl+Alt+S"));
+    }
+    // Link 1.4 ranking: an alias names one item, uses rank the filter and search, both go with their item.
+    void aliasesAndUsesRankAndFollowTheirItem()
+    {
+        QTemporaryDir d;
+        Store store(d.path() + "/store");
+        QString error;
+        QVERIFY2(store.open(&error), qPrintable(error));
+        const auto added = store.add(QJsonArray{text("Meeting notes"), text("Grocery list"), text("Meeting agenda")});
+        QCOMPARE(added.addedIds.size(), 3);
+        const QString notes = added.addedIds.at(0), groceries = added.addedIds.at(1), agenda = added.addedIds.at(2);
+        QVERIFY(store.setAlias(groceries, "food"));
+        QVERIFY(!store.setAlias("missing", "x"));
+        QVERIFY(!store.setAlias(notes, QString(41, 'a')));
+        // A pasted line break folds into the one line an alias is; an empty alias removes it.
+        QVERIFY(store.setAlias(notes, "two\nlines"));
+        QCOMPARE(store.aliases()[notes].toString(), QString("two lines"));
+        QVERIFY(store.setAlias(notes, ""));
+        QVERIFY(!store.aliases().contains(notes));
+        // An alias moves to the item it is given to last.
+        QVERIFY(store.setAlias(agenda, "Food"));
+        QVERIFY(!store.aliases().contains(groceries));
+        QCOMPARE(store.aliases()[agenda].toString(), QString("Food"));
+        QVERIFY(store.setAlias(agenda, "plan"));
+        auto filtered = Shelf::Search::filter(store.items("quick"), "plan");
+        QCOMPARE(filtered.size(), 1);
+        QCOMPARE(store.items("quick").at(filtered.first()).toObject()["id"].toString(), agenda);
+        // Used more ranks first among equal matches, in the panel's filter and in Find's search.
+        const qint64 now = QDateTime::currentSecsSinceEpoch();
+        QVERIFY(store.recordUse(agenda, now));
+        QVERIFY(store.recordUse(agenda, now));
+        QVERIFY(!store.recordUse("missing", now));
+        filtered = Shelf::Search::filter(store.items("quick"), "meeting");
+        QCOMPARE(filtered.size(), 2);
+        QCOMPARE(store.items("quick").at(filtered.first()).toObject()["id"].toString(), agenda);
+        const auto rows = Shelf::Search::query(store.allItems(), "meeting");
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows.first().toObject()["id"].toString(), agenda);
+        QCOMPARE(rows.first().toObject()["subtitle"].toString(), QString("Text · Quick Shelf"));
+        QVERIFY(Shelf::Search::query(store.allItems(), "  ").isEmpty());
+        // Removing the item forgets its alias and uses; clearing forgets everything.
+        QVERIFY(store.remove({agenda}));
+        QVERIFY(store.aliases().isEmpty());
+        QCOMPARE(store.frecency().value(agenda, now), 0.0);
+        QVERIFY(store.recordUse(notes, now));
+        QVERIFY(store.clearLearned());
+        QCOMPARE(store.frecency().size(), 0);
+    }
 #ifdef Q_OS_UNIX
     // SH-2: a link is sized and typed by its target; a dangling one is refused.
     void symlinksResolveAndBrokenOnesAreRefused()

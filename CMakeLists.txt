@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(ArcadeShelf VERSION 1.3.0 LANGUAGES CXX)
+project(ArcadeShelf VERSION 1.4.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -29,6 +29,7 @@ add_library(arcade_link STATIC
   vendor/arcade-link/qt/ArcadeLink.cpp vendor/arcade-link/qt/ArcadeLink.h
   vendor/arcade-link/qt/ArcadeAccelerator.cpp vendor/arcade-link/qt/ArcadeAccelerator.h
   vendor/arcade-link/qt/ArcadeShortcuts.cpp vendor/arcade-link/qt/ArcadeShortcuts.h
+  vendor/arcade-link/qt/ArcadeHotkeys.cpp vendor/arcade-link/qt/ArcadeHotkeys.h vendor/arcade-link/qt/ArcadeSystemSheets.inc
   vendor/arcade-link/qt/ArcadeTrayHost.cpp vendor/arcade-link/qt/ArcadeTrayHost.h
   vendor/arcade-link/qt/ArcadeInstall.cpp vendor/arcade-link/qt/ArcadeInstall.h
   vendor/arcade-link/qt/ArcadeInstallPlatform.cpp
@@ -44,7 +45,7 @@ endif()
 add_library(shelf_install STATIC src/platform/AppInstaller.cpp src/platform/AppInstaller.h)
 target_include_directories(shelf_install PUBLIC src)
 target_link_libraries(shelf_install PUBLIC arcade_link Qt6::Widgets Qt6::Quick Qt6::Concurrent)
-add_library(shelf_core STATIC src/core/Store.cpp src/core/Store.h src/core/PortableSettings.cpp)
+add_library(shelf_core STATIC src/core/Store.cpp src/core/Store.h src/core/PortableSettings.cpp src/core/Rank.cpp src/core/Rank.h src/core/ShelfSearch.cpp src/core/ShelfSearch.h)
 target_include_directories(shelf_core PUBLIC src)
 target_link_libraries(shelf_core PUBLIC arcade_link Qt6::Sql)
 add_library(shelf_services STATIC src/link/Service.cpp src/link/Service.h src/link/PeerHub.cpp src/link/PeerHub.h src/link/ShelfInvoke.cpp src/link/ShelfInvoke.h)
@@ -81,7 +82,7 @@ qt_add_executable(arcade-shelf src/main.cpp src/Controller.cpp src/Controller.h 
 target_link_libraries(arcade-shelf PRIVATE shelf_services shelf_desktop arcade_kitplugin Qt6::Widgets Qt6::Quick Qt6::QuickControls2 Qt6::Svg)
 # The kit's launcher icon (window icon, install icons) and Shelf's monochrome
 # glyph (tray), both vendored from Link by scripts/vendor-link.py.
-set(SHELF_RESOURCES packaging/linux/dev.arcade.Shelf-symbolic.svg packaging/linux/dev.arcade.Shelf.svg)
+set(SHELF_RESOURCES ui/Tiles.js packaging/linux/dev.arcade.Shelf-symbolic.svg packaging/linux/dev.arcade.Shelf.svg)
 set_source_files_properties(packaging/linux/dev.arcade.Shelf-symbolic.svg PROPERTIES QT_RESOURCE_ALIAS assets/glyph.svg)
 set_source_files_properties(packaging/linux/dev.arcade.Shelf.svg PROPERTIES QT_RESOURCE_ALIAS assets/icon.svg)
 qt_add_qml_module(arcade-shelf URI ArcadeShelf VERSION 1.0

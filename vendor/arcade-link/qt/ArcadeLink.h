@@ -43,6 +43,7 @@ inline const QString Clipboard = QStringLiteral("arcade.clipboard");
 inline const QString Tools = QStringLiteral("arcade.tools");
 inline const QString Shelf = QStringLiteral("arcade.shelf");
 inline const QString Find = QStringLiteral("arcade.find");
+inline const QString Control = QStringLiteral("arcade.control");
 QStringList apps();
 }
 
@@ -128,6 +129,8 @@ struct Error {
     bool isError() const { return !code.isEmpty(); }
     // Optional v1 methods may be absent on old servers.
     bool isUnsupported() const;
+    // Link 1.4: search.run named an item (or action) the provider no longer has (code not_found).
+    bool isNotFound() const;
     QJsonObject toJson() const;
     static Error fromJson(const QJsonObject &o);
     static Error make(const QString &code, const QString &message, const QString &reason = {}, qint64 limit = -1);
@@ -235,6 +238,105 @@ struct Endpoint {
 QString socketAddress(const Locations &locations, const QString &appId);
 QString nowRfc3339();
 
+// ---- Search providers and ranking (Link 1.4, SPEC §4.5 and §5.7) -----------
+// The same rules as Rust's search and rank modules, pinned by spec/vectors/search.json and rank.json.
+
+namespace Search {
+inline constexpr int DefaultLimit = 8;
+inline constexpr int MaxLimit = 20;
+inline constexpr int ProviderBudgetMs = 80;  // a live provider answers search.query within this
+inline constexpr int CallerBudgetMs = 120;   // callers give up after this and never wait to paint
+inline constexpr int SnapshotMaxItems = 2000;
+inline constexpr qsizetype SnapshotMaxBytes = 512 * 1024;
+inline constexpr int SnapshotSchema = 1;
+
+// One SearchItem read leniently, as canonical JSON (absent optional fields left out); {} when it must be dropped
+// (no id, title or kind, or no action with an id and title). A malformed optional field reads as absent.
+QJsonObject parseItem(const QJsonValue &value);
+QJsonArray parseItems(const QJsonValue &value);         // malformed items dropped
+QJsonObject defaultAction(const QJsonObject &item);      // the `default` action, else the first
+// The manifest `search` field ({mode, title, kinds?}), or {} when absent or malformed.
+QJsonObject parseProvider(const QJsonValue &value);
+QString providerProblem(const QJsonValue &value);         // empty when well formed
+int effectiveLimit(const QJsonValue &limit);              // default 8, clamped to 1..20
+// search.run parameters as the provider's handler sees them: {item: "<id>", action, context:{source, interactive,
+// reason}}; {} when the item id or action is missing (the server answers denied invalid_params).
+QJsonObject runRequest(const QJsonObject &params);
+// Rows {app, item} merged by item.mergeKey: [{app, item, others:[{app, item:"<id>", action:{...}}]}]. The owner is the
+// higher score (missing counts 0; a tie keeps the earlier row); rows without a mergeKey never merge.
+QList<QJsonObject> merge(const QList<QJsonObject> &rows);
+
+// Snapshots: <registry>/../search/<arcade-id>.json, written atomically and only when the items changed.
+QString snapshotDir(const Locations &locations);
+QString snapshotPath(const Locations &locations, const QString &app);
+// The document text for `items` cut to the caps (2000 items, 512 KB).
+QByteArray snapshotDocument(const QString &app, const QJsonArray &items, const QString &writtenAt);
+bool writeSnapshot(const Locations &locations, const QString &app, const QJsonArray &items, bool *changed = nullptr,
+                   QString *error = nullptr);
+bool removeSnapshot(const Locations &locations, const QString &app);
+// {schema, app, writtenAt, items} or {} when missing, too large, malformed or written for another app.
+QJsonObject readSnapshot(const Locations &locations, const QString &app);
+QJsonObject parseSnapshot(const QByteArray &json);
+} // namespace Search
+
+namespace Rank {
+inline constexpr double DefaultHalfLifeDays = 14.0;
+inline constexpr int MaxEntries = 512;
+inline constexpr double MaxScore = 100.0;
+
+// Lower case, trimmed, inner whitespace collapsed.
+QString normalize(const QString &text);
+struct Candidate {
+    QString title;
+    QStringList keywords;
+    QStringList aliases;   // the user's and the provider's
+    int score = 0;         // the provider's, 0-100
+    double frecency = 0;   // Frecency::value
+};
+// "alias", "title", "prefix", "word", "keyword", "contains", "all" (empty query), or empty: no match.
+QString tier(const QString &query, const Candidate &candidate);
+// Indices of the matching candidates, best first: tier, then frecency, score, normalized title, input order.
+QList<int> order(const QString &query, const QList<Candidate> &candidates);
+QString peerKey(const QString &app, const QString &id); // "<app>/<id>"
+
+// Local, per profile, never synced: each pick adds 1, the total halves every half-life, at most MaxScore per key
+// and MaxEntries keys. Times are Unix seconds.
+class Frecency {
+public:
+    explicit Frecency(double halfLifeDays = DefaultHalfLifeDays);
+    void record(const QString &key, qint64 now);
+    double value(const QString &key, qint64 now) const;
+    void remove(const QString &key) { m_entries.remove(key); }
+    void clear() { m_entries.clear(); }
+    int size() const { return int(m_entries.size()); }
+    double halfLifeDays() const { return m_halfLifeSecs / 86400.0; }
+    QJsonObject toJson() const;                       // {schema, halfLifeDays, entries:{key:{score,last}}}
+    static Frecency fromJson(const QJsonObject &json); // malformed entries dropped
+
+private:
+    struct Use { double score = 0; qint64 last = 0; };
+    double decay(double score, qint64 from, qint64 to) const;
+    void forgetLeast(qint64 now);
+    double m_halfLifeSecs;
+    QHash<QString, Use> m_entries;
+};
+} // namespace Rank
+
+// PERF-3 (Link 1.4): shortcut to first painted frame over the last 20 shows, for status.firstFrameMs.
+class FirstFrameStats {
+public:
+    static constexpr int BudgetMs = 100;
+    static constexpr int Window = 20;
+    void record(int ms);
+    int last() const { return m_samples.isEmpty() ? -1 : m_samples.last(); }  // -1: none yet
+    int p95() const;                                                          // nearest rank; -1: none yet
+    int samples() const { return int(m_samples.size()); }
+    QJsonObject toJson() const;  // {last, p95, samples}; last and p95 are null before the first show
+
+private:
+    QList<int> m_samples;
+};
+
 // ---- Server ----------------------------------------------------------------
 
 class Server;
@@ -275,6 +377,11 @@ public:
     // worker and queue the Responder answer back to this thread.
     using MethodHandler = std::function<void(const QJsonObject &, const Responder &)>;
     MethodHandler settings, menu, menuInvoke, shortcutsSet, settingsExport, settingsImport;
+    // Link 1.4 search provider (SPEC §4.5). searchQuery gets {query, limit (effective), context:{source}} and
+    // answers {items:[SearchItem]}; the server drops malformed items and keeps at most the limit. searchRun gets
+    // Search::runRequest's shape (the item's id only: look it up again) and answers {done:true} or an
+    // InvokeResult, or fails with code not_found for an unknown item or action.
+    MethodHandler searchQuery, searchRun;
     // restartReady validates before the acknowledgement; restart runs after
     // it is flushed. The app owns successor launch and waiting for this PID.
     std::function<Error(const QString &mode)> restartReady;
@@ -292,6 +399,8 @@ public:
     // Something happened here that another app may act on (SPEC §4.3 app.event): Box's Flows start on these.
     // List each event in the manifest's "events" so it can be chosen.
     void publishEvent(const QString &event, const QJsonObject &data);
+    // Link 1.4: one of this app's own global shortcuts fired (app.event "shortcut.used", data.text = its id).
+    void publishShortcutUsed(const QString &shortcutId);
 
 private:
     void onConnection();
@@ -327,6 +436,11 @@ public:
     QJsonObject shortcutsSet(const QString &id, const QString &accelerator, Error *error = nullptr);
     QJsonArray settingsExport(Error *error = nullptr);
     QJsonObject settingsImport(const QJsonArray &inputs, Error *error = nullptr);
+    // Link 1.4: a live provider's rows (malformed ones dropped), waiting at most budgetMs. limit < 0: the default.
+    QJsonArray searchQuery(const QString &query, const QString &source, int limit = -1,
+                           int budgetMs = Search::CallerBudgetMs, Error *error = nullptr);
+    // Link 1.4: runs a picked row's action; `item` is the item as received (or its id).
+    QJsonObject searchRun(const QJsonValue &item, const QString &action, const QString &source, Error *error = nullptr);
     // Optional subscriptions, read on a worker thread; no polling timer.
     bool subscribe(const QStringList &topics, Error *error = nullptr);
     bool nextNotification(QJsonObject *message, Error *error, int timeoutMs = -1);

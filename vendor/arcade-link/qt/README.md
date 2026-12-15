@@ -51,6 +51,16 @@ The five test executables run every old/new vector, native platform helpers,
 Qt client ↔ Rust methods and Qt watcher → Rust fake-host interop. Set
 `ARCADE_LINK_CLI` to the built Rust CLI for those interop tests.
 
+## Recording and conflicts (`ArcadeHotkeys.h`)
+
+`Hotkeys::check(registry, me, accelerator, own)` returns the one conflict to show (SPEC §8.5): another
+Arcade app's published shortcut, a known OS shortcut from the bundled Windows/macOS sheets, or (Windows) a
+chord another program holds. `own` lists the chords this process holds now. Pass `Conflict::toVariantMap()`
+to the QML `ShortcutRecorder` (`conflict`, `canOverwrite`, `overwriteLabel`); on `overwrite()` for an
+Arcade peer, call `releaseFromPeer` on a worker thread and register the chord again when it returns true.
+`Hotkeys::Recorder` records on Windows through a low-level keyboard hook (Win combinations, Print and
+chords other programs hold); elsewhere use the recorder's own key events.
+
 ## Unpacked runtime (`arcade_unpacked.h`)
 
 `arcade_relaunch_unpacked(app_id, version, wait, argv)` is the C twin of

@@ -9,6 +9,7 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS Core Network)
 
 add_library(arcade_link_qt STATIC ArcadeLink.h ArcadeLink.cpp
     ArcadeAccelerator.h ArcadeAccelerator.cpp ArcadeShortcuts.h ArcadeShortcuts.cpp
+    ArcadeHotkeys.h ArcadeHotkeys.cpp ArcadeSystemSheets.inc
     ArcadeTrayHost.h ArcadeTrayHost.cpp ArcadeInstall.h ArcadeInstall.cpp ArcadeInstallPlatform.cpp
     ArcadePaths.h ArcadePaths.cpp ArcadeAppDirsTable.inc)
 target_include_directories(arcade_link_qt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -29,12 +30,13 @@ target_link_libraries(startup-probe PRIVATE arcade_link_qt)
 # The helper tst_Unpacked copies into a fake AppDir and runs from there (no Qt).
 add_executable(unpacked-probe tests/unpacked_probe.cpp)
 target_include_directories(unpacked-probe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-foreach(test_name IN ITEMS Vectors Server Install TrayHost Methods Paths Trim Unpacked)
+foreach(test_name IN ITEMS Vectors Server Install TrayHost Methods Paths Trim Unpacked Hotkeys)
     add_executable(tst_${test_name} tests/tst_${test_name}.cpp)
     target_link_libraries(tst_${test_name} PRIVATE arcade_link_qt Qt6::Test)
     target_compile_definitions(tst_${test_name} PRIVATE
         ARCADE_LINK_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/../spec/vectors"
         ARCADE_LINK_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures"
+        ARCADE_LINK_DATA="${CMAKE_CURRENT_SOURCE_DIR}/../crates/arcade-link/data"
         ARCADE_LINK_INSTALL_STRINGS="${CMAKE_CURRENT_SOURCE_DIR}/../assets/strings/install.json")
     if(test_name STREQUAL "Unpacked")
         target_include_directories(tst_Unpacked PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

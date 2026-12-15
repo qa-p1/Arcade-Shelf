@@ -8,6 +8,9 @@ import Arcade
 // only while it is open.
 Window {
     id: root
+    readonly property string whatsNewMinor: "1.4"
+    readonly property bool welcomeVisible: root.shelf.preferences.welcomeSeen === false
+    readonly property bool whatsNewVisible: (root.shelf.preferences.whatsNewSeen || "") !== whatsNewMinor
     required property ShelfController shelf
     objectName: "settingsWindow"
     title: "Settings — Arcade Shelf"
@@ -80,6 +83,7 @@ Window {
         clip: true
         ScrollBar.vertical: ScrollBar {}
         Connections { target: sidebar; function onCurrentIndexChanged() { scroll.contentY = 0; } }
+        Connections { target: root.shelf; function onSettingsPageRequested(page: int) { sidebar.currentIndex = page; } }
 
         Column {
             id: page
@@ -92,6 +96,26 @@ Window {
                 width: parent.width
                 title: root.pages[sidebar.currentIndex].title
                 subtitle: root.pages[sidebar.currentIndex].subtitle
+            }
+            // A new install gets one welcome card; an update gets one What's new card. Each goes once dismissed.
+            Notice {
+                objectName: "welcomeCard"
+                visible: root.welcomeVisible
+                width: parent.width
+                title: "Welcome to Arcade Shelf"
+                // A shortcut another app took (or one cleared) is empty: don't print "Press  to open it".
+                text: "Drop files, text and links on Shelf to keep them for later. " + (root.shelf.shortcut.length > 0
+                    ? "Press " + root.shelf.shortcut + " to open it from anywhere."
+                    : "Pick a key under Shortcuts to open it from anywhere.")
+                Button { text: "Got it"; onClicked: root.shelf.dismissIntro() }
+            }
+            Notice {
+                objectName: "whatsNewCard"
+                visible: !root.welcomeVisible && root.whatsNewVisible
+                width: parent.width
+                title: "What's new in Arcade Shelf " + root.whatsNewMinor
+                text: "Tiles say each thing once and move with a spring, Arcade Find lists your Shelf items, an alias finds an item first, and Send to Shelf keeps results from other Arcade apps."
+                Button { text: "Got it"; onClicked: root.shelf.dismissIntro() }
             }
 
             // General
@@ -162,15 +186,30 @@ Window {
                     ShortcutRecorder {
                         id: recorder
                         objectName: "shortcutRecorder"
+                        readonly property var pending: root.shelf.shortcutConflict
                         sequence: root.shelf.shortcut
-                        defaultSequence: "Ctrl+Alt+S"
+                        defaultSequence: root.shelf.defaultShortcut
                         allowEmpty: true
-                        conflict: root.shelf.shortcutWarning
+                        // A chord just recorded that someone else has (SPEC 8.5), else a note about the saved one.
+                        conflict: pending.conflict ? pending.message : root.shelf.shortcutWarning
+                        canOverwrite: !!pending.conflict && pending.canOverwrite
+                        overwriteLabel: pending.overwriteLabel || "Use anyway"
+                        held: root.shelf.hotkeyHeld
                         note: root.shelf.platformStatus
-                        onCaptured: sequence => root.shelf.shortcut = sequence
+                        // Windows: a low-level hook hears Win combinations and chords other programs hold.
+                        onRecordingChanged: recording ? root.shelf.startHotkeyRecording() : root.shelf.stopHotkeyRecording()
+                        onCaptured: sequence => root.shelf.proposeShortcut(sequence)
                         onCleared: root.shelf.shortcut = ""
-                        onResetRequested: root.shelf.shortcut = defaultSequence
-                        onChooseAnother: recording = true
+                        onResetRequested: root.shelf.proposeShortcut(defaultSequence)
+                        onOverwrite: root.shelf.overwriteShortcut()
+                        onChooseAnother: { root.shelf.dismissShortcutConflict(); recording = true }
+                        Connections {
+                            target: root.shelf
+                            function onHotkeyRecorded(sequence) { recorder.recording = false; root.shelf.proposeShortcut(sequence) }
+                            function onHotkeyCancelled() { recorder.recording = false }
+                            function onHotkeyCleared() { recorder.recording = false; root.shelf.shortcut = "" }
+                            function onHotkeyInvalid(reason) { recorder.error = reason }
+                        }
                     }
                 }
             }
@@ -215,6 +254,15 @@ Window {
                         from: 0; to: 3650; unit: "days"
                         value: Number(root.shelf.preferences.retentionDays === undefined ? 30 : root.shelf.preferences.retentionDays)
                         onValueModified: value => root.shelf.setRetention(value)
+                    }
+                }
+                ListRow {
+                    title: "Aliases and usage"
+                    subtitle: "Your aliases, and which items you use most, so the filter and Arcade Find show them first. Kept on this computer only."
+                    Button {
+                        objectName: "clearLearnedButton"
+                        text: "Clear"
+                        onClicked: root.shelf.clearLearned()
                     }
                 }
             }

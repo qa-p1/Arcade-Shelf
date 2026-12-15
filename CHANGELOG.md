@@ -5,6 +5,58 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-15
+
+### Added
+- **Shelf in Arcade Find.** With Connected apps on, Shelf is a live search provider (Link 1.4): Find lists matching
+  Shelf items from every collection, with Open, Copy and Remove from Shelf. An empty search lists nothing, and
+  Shelf looks each item up again instead of trusting the caller's copy.
+- **Aliases and usage ranking.** An item's alias (right-click, Alias…) finds it first in the filter and in Find; the
+  items you open, copy or drag out most come first among matches. Both stay on this computer and can be cleared in
+  Settings > Storage.
+- **Send to Shelf is the suite's "keep this for later".** Add to Shelf carries the shared `item.keep` job, so the
+  result cards in other Arcade apps send to Shelf's current collection.
+- **Open-to-first-frame timing.** `status` reports `firstFrameMs` (`last`, `p95`, `samples` over the last 20 opens
+  from the shortcut), and the shortcut announces `shortcut.used` for Arcade Tools' tour.
+- **A welcome and a What's new card.** A new install's empty collection says what Shelf does and its shortcut;
+  Settings shows what changed in 1.4 once.
+
+### Changed
+- **Option+Command+S on new macOS installs** (Link 1.4 shortcut family). Existing installs keep their shortcut.
+- **Troubleshooting in the tray menu.** Restart Arcade Shelf and a new About Arcade Shelf sit in a Troubleshooting
+  submenu, after Open, Settings and Collect from clipboard.
+- **Larger panel text.** Tile titles are 15 px and their second lines, snippets and the capsule's hint 14 px (Link
+  1.4 overlay type).
+- **Arcade Link 1.4.** The vendored Qt module and design kit are Link 1.4's.
+
+### Fixed
+- **Take it from <App> works on desktops without Hyprland.** Apps there answer a cleared shortcut with "bind it
+  yourself" (`via: manual`), which Link before 1.4.0 read as a refusal, so Shelf said the other app hadn't let go
+  when it had (Arcade Link v1.4.0).
+- The welcome card no longer says "Press  to open it" when Shelf has no shortcut (cleared, or taken by another app);
+  it points to Shortcuts instead.
+- **The shortcut recorder takes any chord and says who has it.** On Windows it hears Win combinations, Print and
+  chords another program already holds (Link 1.4's recorder). A chord another Arcade app uses shows "Arcade Find
+  already uses Ctrl+Alt+F" with **Take it from Find**, which clears it there and registers it here; a chord Windows
+  or another program holds offers **Use anyway**. Punctuation, Print, Pause and media keys register on Windows.
+- **Another Arcade app can take Shelf's shortcut.** An empty `app.shortcuts.set` clears it (SPEC 8.5): Shelf lets
+  the chord go, keeps "none" and lists the shortcut with an empty accelerator. A cleared shortcut says "No global
+  shortcut" after a restart instead of "Not registered yet".
+- **The UI test's frame wait asks for a frame on every poll**, so an idle collapsed capsule (macOS CI) no longer
+  times out waiting for one.
+- **Tiles say each thing once.** A snippet's first line is its title and the line under it says what it is and how
+  big ("Text · 1.2 kB"), instead of repeating the same shortened text twice; the preview shows the rest of the
+  snippet, or a quote mark when the first line was all of it. Links show their site as the title and their path
+  under it ("Link · /docs/start"), or the page title a connected app sent with its site; the full address is in
+  the tooltip. Files show their type by extension ("PDF · 2.4 MB", "PNG · 340 kB") and keep their extension in view
+  when a long name is shortened.
+- **Shelf moves like a shelf.** A dropped item springs into place, a removed one fades out, and the others glide to
+  their new places when you add, remove, undo or reorder, instead of the whole grid redrawing. Tiles that didn't
+  change stay as they are, so their thumbnails no longer reload on every change. The panel's content opens in 160 ms
+  from 97 %, pressing a tile gives it a slight press, and hover fades in. Filtering, switching collections and
+  keyboard selection never animate, and Settings → Reduce motion turns all of it off. Motion follows the Arcade
+  suite's shared timings (160 ms enter, 100 ms exit, one ~200 ms spring with at most 3 % overshoot).
+
 ## [1.3.0] - 2026-12-11
 
 ### Fixed

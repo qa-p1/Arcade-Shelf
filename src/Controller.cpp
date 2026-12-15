@@ -1,6 +1,8 @@
 #include "Controller.h"
 #include "ArcadeInstall.h"
 #include "ArcadePaths.h"
+#include "core/ShelfSearch.h"
+#include <QQuickWindow>
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QDir>
@@ -24,12 +26,18 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QJSValue>
+#include <thread>
 
 namespace Shelf {
 Controller::Controller(QString root, bool background, QObject *parent)
     : QObject(parent), m_service(new Service(root, nullptr, background)), m_peers(this), m_desktop(this), m_backdrop(this), m_fullscreen(this), m_root(std::move(root)), m_visible(!background)
 {
     m_service->moveToThread(&m_thread);
+    connect(&m_hotkeyRecorder, &ArcadeLink::Hotkeys::Recorder::heldChanged, this, &Controller::hotkeyHeldChanged);
+    connect(&m_hotkeyRecorder, &ArcadeLink::Hotkeys::Recorder::chordRecorded, this, &Controller::hotkeyRecorded);
+    connect(&m_hotkeyRecorder, &ArcadeLink::Hotkeys::Recorder::invalidChord, this, &Controller::hotkeyInvalid);
+    connect(&m_hotkeyRecorder, &ArcadeLink::Hotkeys::Recorder::cancelled, this, &Controller::hotkeyCancelled);
+    connect(&m_hotkeyRecorder, &ArcadeLink::Hotkeys::Recorder::cleared, this, &Controller::hotkeyCleared);
     connect(&m_thread, &QThread::finished, m_service, &QObject::deleteLater);
     connect(&m_backdrop, &Backdrop::changed, this, &Controller::changed);
     connect(m_service, &Service::snapshot, this, [this](QJsonArray collections, QJsonArray content, QString active, QJsonObject settings, bool undo, qint64 ownedContentBytes) {
@@ -44,6 +52,9 @@ Controller::Controller(QString root, bool background, QObject *parent)
         m_items = content;
         m_active = active;
         m_settings = settings;
+        // The welcome is the empty first collection: it has done its job once something is collected.
+        if (m_settings.value("welcomeSeen") == QJsonValue(false) && !content.isEmpty())
+            QTimer::singleShot(0, this, &Controller::dismissIntro);
         m_undoAvailable = undo;
         m_ownedContentBytes = ownedContentBytes;
         // An earlier worker snapshot must not roll back an edit that is still
@@ -69,7 +80,8 @@ Controller::Controller(QString root, bool background, QObject *parent)
         const auto peerSettings = m_settings["peers"].toObject();
         for (auto it = peerSettings.begin(); it != peerSettings.end(); ++it) m_peers.setPeerEnabled(it.key(), it.value().toBool(true));
         if (first) m_dock = settings["dockEdge"].toString();
-        if ((first || previousShortcut != shortcut()) && m_appliedShortcut != shortcut() && shortcutWarning().isEmpty()) {
+        // At start always (a cleared shortcut says "No global shortcut", not "Not registered yet").
+        if (first || (previousShortcut != shortcut() && m_appliedShortcut != shortcut())) {
             m_desktop.configureShortcut(shortcut(), ArcadeLink::executablePath());
             m_appliedShortcut = shortcut();
         }
@@ -136,7 +148,15 @@ Controller::Controller(QString root, bool background, QObject *parent)
         else if (imports.isEmpty()) feedback("Action completed.");
         emit changed();
     });
-    connect(&m_desktop, &Desktop::activated, this, &Controller::toggle);
+    connect(&m_desktop, &Desktop::activated, this, [this] {
+        QMetaObject::invokeMethod(m_service, [this] { m_service->shortcutUsed(); });
+        if (!m_expanded) m_firstFrameClock.start();
+        toggle();
+    });
+    connect(m_service, &Service::searchRunRequested, this, [this](QJsonObject item, QString action) {
+        if (action == QLatin1String(Search::OpenAction)) openObject(item);
+        else if (action == QLatin1String(Search::CopyAction)) copyIds({item.value("id").toString()}, "content");
+    });
     connect(&m_desktop, &Desktop::shortcutStatusChanged, this, &Controller::changed);
     connect(&m_fullscreen, &FullscreenGuard::changed, this, &Controller::changed);
     connect(&m_desktop, &Desktop::errorOccurred, this, &Controller::feedback);
@@ -199,6 +219,12 @@ void Controller::attachWindow(QWindow *window)
     updateFullscreenPolicy();
     if (!window) return;
     window->installEventFilter(this);
+    disconnect(m_frameConnection);
+    if (auto *quick = qobject_cast<QQuickWindow *>(window))
+        m_frameConnection = connect(quick, &QQuickWindow::frameSwapped, this, [this] {
+            if (!m_firstFrameClock.isValid() || !m_expanded) return;
+            Service::recordFirstFrame(int(m_firstFrameClock.elapsed()));
+            m_firstFrameClock.invalidate(); }, Qt::DirectConnection);
     m_desktop.setAlwaysOnTop(window, alwaysOnTop() && !m_settingsOpen);
     if (!m_settings.isEmpty()) applyWindowPreferences();
 }
@@ -312,10 +338,10 @@ QVariantList Controller::items() const
     if (m_itemsCacheValid) return m_itemsCache;
     m_itemsCache.clear();
     m_itemsCache.reserve(m_items.size());
-    for (auto v : m_items) {
-        auto o = v.toObject();
+    // The shared ranking orders a filter's matches (an alias first); no filter keeps the shelf's own order.
+    for (const int index : Search::filter(m_items, m_filter)) {
+        auto o = m_items.at(index).toObject();
         if (!eligible(o)) continue;
-        if (!m_filter.isEmpty() && !o["name"].toString().contains(m_filter, Qt::CaseInsensitive) && !o["text"].toString().contains(m_filter, Qt::CaseInsensitive) && !o["path"].toString().contains(m_filter, Qt::CaseInsensitive)) continue;
         if ((o["type"] == "file/image" || o["type"] == "file/svg") && o["available"].toBool()) o["thumbnail"] = "image://thumb/" + QString::fromLatin1(QUrl::toPercentEncoding(o["path"].toString()));
         m_itemsCache << o.toVariantMap();
     }
@@ -428,9 +454,58 @@ void Controller::setTheme(QString value)
 void Controller::setShortcut(QString value)
 {
     if (value.size() > 100) return;
+    m_pendingShortcut.clear();
+    m_pendingConflict = {};
     saveSetting("shortcut", value);
-    if (shortcutWarning().isEmpty()) m_desktop.configureShortcut(value, ArcadeLink::executablePath());
-    else feedback(shortcutWarning());
+    // The user chose it (a conflict was shown first): register it, and keep what the desktop says in the status.
+    m_desktop.configureShortcut(value, ArcadeLink::executablePath());
+    m_appliedShortcut = value;
+    emit changed();
+}
+void Controller::proposeShortcut(QString value)
+{
+    const QString canonical = ArcadeLink::normalizeAccelerator(value);
+    if (canonical.isEmpty()) return;
+    QList<QJsonObject> manifests;
+    for (const auto v : m_peers.manifests()) manifests << v.toObject();
+    QStringList own;
+    // Our own saved chord is not a conflict, unless a peer holds it too (then offer to take it back).
+    if (!m_appliedShortcut.isEmpty() && shortcutWarning().isEmpty()) own << m_appliedShortcut;
+    const auto conflict = ArcadeLink::Hotkeys::check(manifests, AppId, canonical, own);
+    // Saved as recorded (Ctrl+Alt+J); the canonical form is only for the comparison.
+    if (!conflict.isConflict()) {
+        setShortcut(value);
+        return;
+    }
+    m_pendingShortcut = value;
+    m_pendingConflict = conflict;
+    emit changed();
+}
+void Controller::overwriteShortcut()
+{
+    if (m_pendingShortcut.isEmpty() || !m_pendingConflict.canOverwrite()) return;
+    const auto taken = m_pendingConflict;
+    const QString value = m_pendingShortcut;
+    setShortcut(value);
+    if (taken.kind != ArcadeLink::Hotkeys::ConflictKind::Arcade) return;
+    // The peer gives the chord up off the UI thread; the save above met it still holding the chord, so register again.
+    QPointer<Controller> self(this);
+    std::thread([self, taken, value] {
+        const bool released = ArcadeLink::Hotkeys::releaseFromPeer(ArcadeLink::Locations::discover(), AppId,
+                                                                   QCoreApplication::applicationVersion(), taken.appId, taken.shortcutId);
+        QMetaObject::invokeMethod(qApp, [self, released, value, taken] {
+            if (!self) return;
+            if (released && self->shortcut() == value) self->m_desktop.configureShortcut(value, ArcadeLink::executablePath());
+            // False covers a closed peer and one too old to clear a shortcut (Link 1.4); both keep the chord.
+            else if (!released) self->feedback(taken.appName + " didn't give up " + value + ". Change it in " + taken.appName + ", or choose another.");
+        });
+    }).detach();
+}
+void Controller::dismissShortcutConflict()
+{
+    m_pendingShortcut.clear();
+    m_pendingConflict = {};
+    emit changed();
 }
 void Controller::setExpanded(bool value)
 {
@@ -706,7 +781,13 @@ void Controller::removeSelected()
 void Controller::undo() { QMetaObject::invokeMethod(m_service, &Service::undo); }
 void Controller::openItem(QString id)
 {
-    auto o = item(id);
+    const auto o = item(id);
+    if (o.isEmpty()) return;
+    recordUse({id});
+    openObject(o);
+}
+void Controller::openObject(const QJsonObject &o)
+{
     if (!o["available"].toBool(true)) {
         feedback("Couldn't open this item. Its original was moved or deleted.");
         return;
@@ -719,9 +800,33 @@ void Controller::revealItem(QString id)
     auto path = item(id)["path"].toString();
     if (!path.isEmpty()) m_desktop.reveal(path);
 }
+void Controller::recordUse(const QStringList &ids)
+{
+    if (ids.isEmpty()) return;
+    QMetaObject::invokeMethod(m_service, [this, ids] { m_service->recordUse(ids); });
+}
+QString Controller::aliasOf(QString id) const { return item(id).value("alias").toString(); }
+void Controller::setAlias(QString id, QString alias)
+{
+    QMetaObject::invokeMethod(m_service, [this, id, alias] { m_service->setAlias(id, alias); });
+}
+void Controller::dismissIntro()
+{
+    saveSetting("welcomeSeen", true);
+    saveSetting("whatsNewSeen", QStringLiteral(SHELF_VERSION).section('.', 0, 1));
+}
+void Controller::clearLearned()
+{
+    QMetaObject::invokeMethod(m_service, [this] { m_service->clearLearned(); });
+}
 void Controller::copySelected(QString mode)
 {
     const auto ids = selectedIds();
+    recordUse(ids);
+    copyIds(ids, mode);
+}
+void Controller::copyIds(const QStringList &ids, QString mode)
+{
     QPointer<Controller> guard(this);
     QMetaObject::invokeMethod(m_service, [this, ids, mode, guard] {
         m_service->selectedContents(ids, [guard, mode](QJsonArray content, ArcadeLink::Error error) {
@@ -781,6 +886,7 @@ void Controller::dragSelected()
         }
         contents = m_dragContent;
     }
+    recordUse(selectedIds());
     contents << QJsonObject{{"type", "structured/shelf-reorder"}, {"data", QJsonObject{{"profile", QString::fromLatin1(QCryptographicHash::hash(m_root.toUtf8(), QCryptographicHash::Sha256).toHex())}, {"ids", QJsonArray::fromStringList(selectedIds())}}}};
     m_desktop.startDrag(m_window, contents);
 }
@@ -883,6 +989,11 @@ void Controller::showSettings()
 {
     setSettingsOpen(true);
     emit settingsRaiseRequested();
+}
+void Controller::showAbout()
+{
+    showSettings();
+    emit settingsPageRequested(5);
 }
 void Controller::newCollectionFromTray()
 {

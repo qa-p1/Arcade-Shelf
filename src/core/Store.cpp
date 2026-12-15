@@ -442,6 +442,7 @@ bool Store::open(QString *error)
     QSqlQuery version(m_db);
     if (!version.exec(QStringLiteral("PRAGMA user_version")) || !version.next()) return fail(QStringLiteral("Couldn't read the storage schema."));
     if (version.value(0).toInt() > 1) return fail(QStringLiteral("This Shelf database was created by a newer version of Arcade Shelf."));
+    const bool fresh = version.value(0).toInt() == 0;
     if (!m_db.transaction()) return fail(m_db.lastError().text());
     const QStringList schema{
         QStringLiteral("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)"),
@@ -459,12 +460,24 @@ bool Store::open(QString *error)
         }
     }
     if (!m_db.commit()) return fail(QStringLiteral("Couldn't commit Shelf storage migration."));
+    // A new install: this platform's shortcut, and the one-card welcome (an update shows What's new instead).
+    if (fresh) saveSettings({{QStringLiteral("shortcut"), defaultShortcut()}, {QStringLiteral("welcomeSeen"), false}});
     QSqlQuery check(m_db);
     if (!check.exec(QStringLiteral("PRAGMA quick_check")) || !check.next() || check.value(0).toString() != QStringLiteral("ok"))
         return fail(QStringLiteral("Shelf storage is damaged. Preserve this directory before recovering a backup."));
     if (!hasShelf(activeShelf())) setActiveShelf(QStringLiteral("quick"));
     if (!cleanup()) return fail(QStringLiteral("Couldn't recover Shelf storage or safely inspect owned handoffs."));
+    pruneLearned();
     return true;
+}
+
+QString Store::defaultShortcut()
+{
+#ifdef Q_OS_MACOS
+    return QStringLiteral("Alt+Super+S");
+#else
+    return QStringLiteral("Ctrl+Alt+S");
+#endif
 }
 
 bool Store::hasShelf(const QString &id)
@@ -487,12 +500,138 @@ QJsonArray Store::shelves()
 QJsonArray Store::items(QString shelfId)
 {
     QJsonArray result;
+    const QJsonObject names = aliases();
+    const Rank::Frecency uses = frecency();
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
     QSqlQuery q(m_db);
     q.prepare(QStringLiteral("SELECT ") + ItemColumns + QStringLiteral(" FROM items WHERE shelf=? ORDER BY position,created,id"));
     q.addBindValue(shelfId);
     if (q.exec())
-        while (q.next()) result.append(rowItem(q, true));
+        while (q.next()) {
+            QJsonObject row = rowItem(q, true);
+            const QString id = row.value(QStringLiteral("id")).toString();
+            if (names.contains(id)) row.insert(QStringLiteral("alias"), names.value(id).toString());
+            const double used = uses.value(id, now);
+            if (used > 0) row.insert(QStringLiteral("frecency"), used);
+            result.append(row);
+        }
     return result;
+}
+
+QJsonArray Store::allItems()
+{
+    QJsonArray result;
+    QHash<QString, QString> shelfNames;
+    for (const auto &v : shelves()) shelfNames.insert(v.toObject().value(QStringLiteral("id")).toString(), v.toObject().value(QStringLiteral("name")).toString());
+    const QJsonObject names = aliases();
+    const Rank::Frecency uses = frecency();
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT ") + ItemColumns + QStringLiteral(" FROM items ORDER BY shelf,position,created,id"));
+    if (q.exec())
+        while (q.next()) {
+            QJsonObject row = rowItem(q, true);
+            const QString id = row.value(QStringLiteral("id")).toString();
+            row.insert(QStringLiteral("shelfName"), shelfNames.value(row.value(QStringLiteral("shelf")).toString()));
+            if (names.contains(id)) row.insert(QStringLiteral("alias"), names.value(id).toString());
+            const double used = uses.value(id, now);
+            if (used > 0) row.insert(QStringLiteral("frecency"), used);
+            result.append(row);
+        }
+    return result;
+}
+
+namespace {
+QJsonObject metaObject(QSqlDatabase &db, const QString &key)
+{
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("SELECT value FROM meta WHERE key=?"));
+    q.addBindValue(key);
+    return q.exec() && q.next() ? QJsonDocument::fromJson(q.value(0).toByteArray()).object() : QJsonObject{};
+}
+bool saveMetaObject(QSqlDatabase &db, const QString &key, const QJsonObject &value)
+{
+    QSqlQuery q(db);
+    if (value.isEmpty()) {
+        q.prepare(QStringLiteral("DELETE FROM meta WHERE key=?"));
+        q.addBindValue(key);
+        return q.exec();
+    }
+    q.prepare(QStringLiteral("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)"));
+    q.addBindValue(key);
+    q.addBindValue(QString::fromUtf8(QJsonDocument(value).toJson(QJsonDocument::Compact)));
+    return q.exec();
+}
+bool validAlias(const QString &alias)
+{
+    if (alias.size() > 40) return false;
+    for (const QChar c : alias)
+        if (c.category() == QChar::Other_Control || c.category() == QChar::Other_Format || c == QChar::LineSeparator || c == QChar::ParagraphSeparator) return false;
+    return true;
+}
+} // namespace
+
+QJsonObject Store::aliases()
+{
+    QJsonObject result;
+    const QJsonObject saved = metaObject(m_db, QStringLiteral("aliases"));
+    for (auto it = saved.begin(); it != saved.end(); ++it)
+        if (it.value().isString() && !it.value().toString().isEmpty()) result.insert(it.key(), it.value());
+    return result;
+}
+
+bool Store::setAlias(const QString &id, const QString &alias)
+{
+    const QString word = alias.simplified();
+    if (!validAlias(word) || item(id).isEmpty()) return false;
+    QJsonObject names = aliases();
+    // One alias names one item: the newest assignment wins.
+    if (!word.isEmpty())
+        for (const auto &key : names.keys())
+            if (key != id && Rank::normalize(names.value(key).toString()) == Rank::normalize(word)) names.remove(key);
+    if (word.isEmpty()) names.remove(id);
+    else names.insert(id, word);
+    return saveMetaObject(m_db, QStringLiteral("aliases"), names);
+}
+
+Rank::Frecency Store::frecency() { return Rank::Frecency::fromJson(metaObject(m_db, QStringLiteral("frecency"))); }
+
+bool Store::recordUse(const QString &id, qint64 nowSecs)
+{
+    if (item(id).isEmpty()) return false;
+    Rank::Frecency uses = frecency();
+    uses.record(id, nowSecs);
+    return saveMetaObject(m_db, QStringLiteral("frecency"), uses.toJson());
+}
+
+bool Store::clearLearned()
+{
+    return saveMetaObject(m_db, QStringLiteral("aliases"), {}) && saveMetaObject(m_db, QStringLiteral("frecency"), {});
+}
+
+// Aliases and uses of items that are gone go with them.
+void Store::pruneLearned()
+{
+    QSet<QString> ids;
+    QSqlQuery q(m_db);
+    if (!q.exec(QStringLiteral("SELECT id FROM items"))) return;
+    while (q.next()) ids.insert(q.value(0).toString());
+    QJsonObject names = aliases();
+    bool namesChanged = false;
+    for (const auto &key : names.keys())
+        if (!ids.contains(key)) {
+            names.remove(key);
+            namesChanged = true;
+        }
+    if (namesChanged) saveMetaObject(m_db, QStringLiteral("aliases"), names);
+    Rank::Frecency uses = frecency();
+    bool usesChanged = false;
+    for (const auto &key : Rank::keys(uses))
+        if (!ids.contains(key)) {
+            uses.remove(key);
+            usesChanged = true;
+        }
+    if (usesChanged) saveMetaObject(m_db, QStringLiteral("frecency"), uses.size() ? uses.toJson() : QJsonObject{});
 }
 
 QJsonObject Store::item(const QString &id)
@@ -757,6 +896,7 @@ bool Store::remove(QStringList ids)
     }
     if (!m_db.commit()) return false;
     for (const auto &path : paths) removeOwnedPath(path);
+    pruneLearned();
     return true;
 }
 
@@ -806,6 +946,7 @@ bool Store::deleteShelf(QString id)
     }
     for (const auto &path : paths)
         if (!path.isEmpty()) removeOwnedPath(path);
+    pruneLearned();
     return true;
 }
 

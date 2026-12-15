@@ -38,6 +38,7 @@ private slots:
         for (const QString &platform : {QStringLiteral("linux"), QStringLiteral("windows"), QStringLiteral("macos")}) {
             QStringList ids = Ids::apps();
             ids.append(Ids::Tools);
+            ids.removeAll(Ids::Control);  // new in 1.3, no old locations
             for (const QString &id : ids) QVERIFY2(!legacyDirs(user, platform, id).isEmpty(), qPrintable(id + platform));
         }
     }
@@ -101,7 +102,7 @@ private slots:
         QTemporaryDir root;
         DiagnosticsHeader peers = DiagnosticsHeader::create(Ids::Shelf, QStringLiteral("0.4.0"), QStringLiteral("beta"));
         peers.peersFrom(Locations::under(root.path()));
-        QCOMPARE(peers.peers.size(), 7);
+        QCOMPARE(peers.peers.size(), 8);
         for (const auto &p : peers.peers) QCOMPARE(p.second, QStringLiteral("not installed"));
     }
 };
