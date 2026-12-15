@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/qa-p1/Arcade-Link",
-  "commit": "1389534d65c8a9b1465cb718bf8161345648ae55",
-  "reference": "1389534d65c8a9b1465cb718bf8161345648ae55",
+  "commit": "365e60f4f9e4fb6a046da6a5ae6cb6cf3349a204",
+  "reference": "v1.4.0",
   "files": [
     {
       "source": "packaging/windows/README.md",

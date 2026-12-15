@@ -639,8 +639,10 @@ bool releaseFromPeer(const Locations &locations, const QString &myId,
     Error error;
     auto client = Client::connect(locations, appId, myId, myVersion, 800, &error);
     if (!client) return false;
-    const QJsonObject result = client->shortcutsSet(shortcutId, QString(), &error);
-    return !error.isError() && result.value(QStringLiteral("applied")).toBool();
+    // Any answer but an error is a release: applied and via say how a binding goes live, and a
+    // clear binds nothing (a peer that binds by hand here answers manual, yet has let go).
+    client->shortcutsSet(shortcutId, QString(), &error);
+    return !error.isError();
 }
 
 bool bringToFront()

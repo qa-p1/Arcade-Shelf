@@ -865,7 +865,9 @@ add their compositor binds (`hyprctl -j binds`) as a system conflict.
 
 `app.shortcuts.set` with `accelerator: ""` clears that binding (Link 1.4):
 the app unregisters it, persists "none" and publishes an empty accelerator,
-so other recorders stop reporting it.
+so other recorders stop reporting it. Any answer but an error means the peer
+let go: `applied` and `via` describe how a binding goes live, and a clear binds
+nothing, so `applied: false` with `via: manual` is still a release.
 
 **Canonical notation.** Files use modifiers `Ctrl`, `Alt`, `Shift`, `Super`,
 always in that order, then one key joined with `+`: `Ctrl+Shift+P`,

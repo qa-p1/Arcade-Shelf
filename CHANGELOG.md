@@ -5,7 +5,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [1.4.0] - 2026-12-11
+## [1.4.0] - 2026-12-15
 
 ### Added
 - **Shelf in Arcade Find.** With Connected apps on, Shelf is a live search provider (Link 1.4): Find lists matching
@@ -30,6 +30,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - **Arcade Link 1.4.** The vendored Qt module and design kit are Link 1.4's.
 
 ### Fixed
+- **Take it from <App> works on desktops without Hyprland.** Apps there answer a cleared shortcut with "bind it
+  yourself" (`via: manual`), which Link before 1.4.0 read as a refusal, so Shelf said the other app hadn't let go
+  when it had (Arcade Link v1.4.0).
 - The welcome card no longer says "Press  to open it" when Shelf has no shortcut (cleared, or taken by another app);
   it points to Shortcuts instead.
 - **The shortcut recorder takes any chord and says who has it.** On Windows it hears Win combinations, Print and

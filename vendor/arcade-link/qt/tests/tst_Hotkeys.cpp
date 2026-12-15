@@ -288,13 +288,18 @@ private slots:
 
         QString receivedId;
         QString receivedAccel = QStringLiteral("UNSET");
-        bool allowClear = true;
+        QString answer = QStringLiteral("native");
 
         Server server(QStringLiteral("arcade.find"), QStringLiteral("1.4.0"), loc);
         server.shortcutsSet = [&](const QJsonObject &params, const Responder &r) {
             receivedId = params.value(QStringLiteral("id")).toString();
             receivedAccel = params.value(QStringLiteral("accelerator")).toString();
-            r.done(QJsonObject{{QStringLiteral("applied"), allowClear}, {QStringLiteral("via"), QStringLiteral("native")}});
+            if (answer == QStringLiteral("error")) {
+                r.fail(Error{QStringLiteral("unavailable"), QStringLiteral("can't clear"), {}, -1});
+                return;
+            }
+            // Wayland without Hyprland answers manual (applied false): a clear has still let go.
+            r.done(QJsonObject{{QStringLiteral("applied"), answer == QStringLiteral("native")}, {QStringLiteral("via"), answer}});
         };
         QString startErr;
         QVERIFY2(server.start(&startErr), qPrintable(startErr));
@@ -317,7 +322,10 @@ private slots:
         QCOMPARE(receivedId, QStringLiteral("show"));
         QCOMPARE(receivedAccel, QString());
 
-        allowClear = false;
+        answer = QStringLiteral("manual");
+        QVERIFY(runOnWorker(QStringLiteral("arcade.find"), QStringLiteral("show")));
+
+        answer = QStringLiteral("error");
         QVERIFY(!runOnWorker(QStringLiteral("arcade.find"), QStringLiteral("show")));
 
         // Peer not running returns false.

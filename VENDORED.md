@@ -1,7 +1,7 @@
 # Vendored shared code
 
 `vendor/arcade-link/VENDORED.json` pins the Qt Link module, the QML design kit and
-Inter to Arcade Link 1.4 (commit `a62c4a1fe9356e44ba8bbd88781e1e318781b5e8`; the release re-vendors from the `v1.4.0` tag).
+Inter to Arcade Link tag `v1.4.0` (commit `365e60f4f9e4fb6a046da6a5ae6cb6cf3349a204`).
 `vendor/arcade-link/shared-provenance.json` pins the shared Windows installers,
 release generator and shortcut tools to the same commit. Re-vendor with
 `python3 scripts/vendor-link.py --link /path/to/Arcade-Link --revision v1.4.0`.
