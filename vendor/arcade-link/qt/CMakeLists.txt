@@ -21,6 +21,20 @@ if(WIN32)
     target_link_libraries(arcade_link_qt PUBLIC advapi32 user32)
 endif()
 
+# UI sounds (SPEC §8.8): the shared Glass clips through the OS event-sound path.
+# No Qt Multimedia; Linux loads GIO, libcanberra and libpulse-simple at run time.
+option(ARCADE_LINK_SOUND "Build ArcadeSound (UI sounds)" ON)
+if(ARCADE_LINK_SOUND)
+    set_property(TARGET arcade_link_qt PROPERTY AUTORCC ON)
+    target_sources(arcade_link_qt PRIVATE ArcadeSound.h ArcadeSound.cpp ArcadeSoundOs.cpp arcade_sounds.qrc)
+    target_compile_definitions(arcade_link_qt PUBLIC ARCADE_LINK_SOUND=1)
+    if(WIN32)
+        target_link_libraries(arcade_link_qt PUBLIC winmm shell32)
+    elseif(APPLE)
+        target_link_libraries(arcade_link_qt PUBLIC "-framework CoreFoundation" "-framework AudioToolbox")
+    endif()
+endif()
+
 option(ARCADE_LINK_BUILD_TESTS "Build conformance and interop tests" ON)
 if(ARCADE_LINK_BUILD_TESTS)
 find_package(Qt6 6.8 REQUIRED COMPONENTS Test)
@@ -30,7 +44,11 @@ target_link_libraries(startup-probe PRIVATE arcade_link_qt)
 # The helper tst_Unpacked copies into a fake AppDir and runs from there (no Qt).
 add_executable(unpacked-probe tests/unpacked_probe.cpp)
 target_include_directories(unpacked-probe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-foreach(test_name IN ITEMS Vectors Server Install TrayHost Methods Paths Trim Unpacked Hotkeys)
+set(ARCADE_LINK_TESTS Vectors Server Install TrayHost Methods Paths Trim Unpacked Hotkeys)
+if(ARCADE_LINK_SOUND)
+    list(APPEND ARCADE_LINK_TESTS Sound)
+endif()
+foreach(test_name IN LISTS ARCADE_LINK_TESTS)
     add_executable(tst_${test_name} tests/tst_${test_name}.cpp)
     target_link_libraries(tst_${test_name} PRIVATE arcade_link_qt Qt6::Test)
     target_compile_definitions(tst_${test_name} PRIVATE

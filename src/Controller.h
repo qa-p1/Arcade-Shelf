@@ -4,6 +4,7 @@
 #include "platform/Desktop.h"
 #include "platform/Backdrop.h"
 #include "platform/FullscreenGuard.h"
+#include "core/ShelfSounds.h"
 #include "ArcadeTrayHost.h"
 #include "ArcadeHotkeys.h"
 #include <QDir>
@@ -209,6 +210,8 @@ public:
     Q_INVOKABLE void getPeer(QString id);
     Q_INVOKABLE void setRetention(int days);
     Q_INVOKABLE void setQuota(int mb);
+    // One choice of the "sound" setting; "same" follows all Arcade apps again.
+    Q_INVOKABLE void setSound(QString key, QVariant value);
     Q_INVOKABLE void setStartAtLogin(bool value);
 signals:
     void changed();
@@ -274,6 +277,10 @@ private:
     bool m_startAtLogin = false;
     bool m_expanded = false, m_focusPanel = false, m_visible = true, m_settingsOpen = false, m_picking = false, m_pickMultiple = false, m_undoAvailable = false;
     bool m_nativeDragHover = false, m_snapshotReceived = false;
+    // Sounds (Link SPEC §8.8). m_droppedInside: the drag Shelf started ended on Shelf itself.
+    ShelfSounds m_sounds;
+    QElapsedTimer m_soundClock;
+    bool m_droppedInside = false;
     int m_selectionRevision = 0;
     int m_dragRevision = -1;
     double m_progress = -1;

@@ -1,0 +1,457 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "name": "plays_at_full_volume",
+      "env": {
+        "enabled": true,
+        "volume": 100,
+        "frequent": true,
+        "os_ui_sounds": true,
+        "os_input_feedback": true,
+        "dnd": false
+      },
+      "steps": [
+        {
+          "at_ms": 5000,
+          "event": "wheel.select"
+        }
+      ],
+      "expect": [
+        1.0
+      ]
+    },
+    {
+      "name": "volume_scales_gain",
+      "env": {
+        "enabled": true,
+        "volume": 60,
+        "frequent": true,
+        "os_ui_sounds": true,
+        "os_input_feedback": true,
+        "dnd": false
+      },
+      "steps": [
+        {
+          "at_ms": 5000,
+          "event": "wheel.select"
+        }
+      ],
+      "expect": [
+        0.6
+      ]
+    },
+    {
+      "name": "disabled_is_silent",
+      "env": {
+        "enabled": false,
+        "volume": 100,
+        "frequent": true,
+        "os_ui_sounds": true,
+        "os_input_feedback": true,
+        "dnd": false
+      },
+      "steps": [
+        {
+          "at_ms": 5000,
+          "event": "wheel.select"
+        }
+      ],
+      "expect": [
+        null
+      ]
+    },
+    {
+      "name": "os_ui_sounds_off_is_silent",
+      "env": {
+        "enabled": true,
+        "volume": 100,
+        "frequent": true,
+        "os_ui_sounds": false,
+        "os_input_feedback": true,
+        "dnd": false
+      },
+      "steps": [
+        {
+          "at_ms": 5000,
+          "event": "wheel.select"
+        }
+      ],
+      "expect": [
+        null
+      ]
+    },
+    {
+      "name": "frequent_off_mutes_frequent_only",
+      "env": {
+        "enabled": true,
+        "volume": 100,
+        "frequent": false,
+        "os_ui_sounds": true,
+        "os_input_feedback": true,
+        "dnd": false
+      },
+      "steps": [
+        {
+          "at_ms": 5000,
+          "event": "wheel.hover"
+        },
+        {
+          "at_ms": 5500,
+          "event": "wheel.select"
+        }
+      ],
+      "expect": [
+        null,
+        1.0
+      ]
+    },
+    {
+      "name": "os_input_feedback_off_mutes_frequent",
+      "env": {
+        "enabled": true,
+        "volume": 100,
+        "frequent": true,
+        "os_ui_sounds": true,
+        "os_input_feedback": false,
+        "dnd": false
+      },
+      "steps": [
+        {
+          "at_ms": 5000,
+          "event": "find.nav"
+        },
+        {
+          "at_ms": 5500,
+          "event": "find.open"
+        }
+      ],
+      "expect": [
+        null,
+        1.0
+      ]
+    },
+    {
+      "name": "dnd_mutes_offscreen_only",
+      "env": {
+        "enabled": true,
+        "volume": 100,
+        "frequent": true,
+        "os_ui_sounds": true,
+        "os_input_feedback": true,
+        "dnd": true
+      },
+      "steps": [
+        {
+          "at_ms": 5000,
+          "event": "clipboard.received"
+        },
+        {
+          "at_ms": 5500,
+          "event": "clipboard.copy"
+        }
+      ],
+      "expect": [
+        null,
+        0.6
+      ]
+    },
+    {
+      "name": "startup_quiet_window",
+      "env": {
+        "enabled": true,
+        "volume": 100,
+        "frequent": true,
+        "os_ui_sounds": true,
+        "os_input_feedback": true,
+        "dnd": false
+      },
+      "steps": [
+        {
+          "at_ms": 1000,
+          "event": "wheel.select"
+        },
+        {
+          "at_ms": 1600,
+          "event": "wheel.select"
+        }
+      ],
+      "expect": [
+        null,
+        1.0
+      ]
+    },
+    {
+      "name": "dedupe_same_event_60ms",
+      "env": {
+        "enabled": true,
+        "volume": 100,
+        "frequent": true,
+        "os_ui_sounds": true,
+        "os_input_feedback": true,
+        "dnd": false
+      },
+      "steps": [
+        {
+          "at_ms": 5000,
+          "event": "wheel.select"
+        },
+        {
+          "at_ms": 5040,
+          "event": "wheel.select"
+        }
+      ],
+      "expect": [
+        1.0,
+        null
+      ]
+    },
+    {
+      "name": "frequent_repeat_decay",
+      "env": {
+        "enabled": true,
+        "volume": 100,
+        "frequent": true,
+        "os_ui_sounds": true,
+        "os_input_feedback": true,
+        "dnd": false
+      },
+      "steps": [
+        {
+          "at_ms": 5000,
+          "event": "find.nav"
+        },
+        {
+          "at_ms": 5100,
+          "event": "find.nav"
+        },
+        {
+          "at_ms": 5300,
+          "event": "find.nav"
+        }
+      ],
+      "expect": [
+        0.6,
+        0.51,
+        0.4335
+      ]
+    },
+    {
+      "name": "repeat_decay_floor",
+      "env": {
+        "enabled": true,
+        "volume": 100,
+        "frequent": true,
+        "os_ui_sounds": true,
+        "os_input_feedback": true,
+        "dnd": false
+      },
+      "steps": [
+        {
+          "at_ms": 5000,
+          "event": "wheel.select"
+        },
+        {
+          "at_ms": 5100,
+          "event": "wheel.select"
+        },
+        {
+          "at_ms": 5200,
+          "event": "wheel.select"
+        },
+        {
+          "at_ms": 5300,
+          "event": "wheel.select"
+        },
+        {
+          "at_ms": 5400,
+          "event": "wheel.select"
+        },
+        {
+          "at_ms": 5500,
+          "event": "wheel.select"
+        },
+        {
+          "at_ms": 5600,
+          "event": "wheel.select"
+        },
+        {
+          "at_ms": 5700,
+          "event": "wheel.select"
+        },
+        {
+          "at_ms": 5800,
+          "event": "wheel.select"
+        },
+        {
+          "at_ms": 5900,
+          "event": "wheel.select"
+        }
+      ],
+      "expect": [
+        1.0,
+        0.85,
+        0.7225,
+        0.6141,
+        0.522,
+        0.4437,
+        0.3771,
+        0.3206,
+        0.3,
+        0.3
+      ]
+    },
+    {
+      "name": "repeat_resets_after_2s",
+      "env": {
+        "enabled": true,
+        "volume": 100,
+        "frequent": true,
+        "os_ui_sounds": true,
+        "os_input_feedback": true,
+        "dnd": false
+      },
+      "steps": [
+        {
+          "at_ms": 5000,
+          "event": "wheel.select"
+        },
+        {
+          "at_ms": 5100,
+          "event": "wheel.select"
+        },
+        {
+          "at_ms": 7200,
+          "event": "wheel.select"
+        }
+      ],
+      "expect": [
+        1.0,
+        0.85,
+        1.0
+      ]
+    },
+    {
+      "name": "synced_min_interval",
+      "env": {
+        "enabled": true,
+        "volume": 100,
+        "frequent": true,
+        "os_ui_sounds": true,
+        "os_input_feedback": true,
+        "dnd": false
+      },
+      "steps": [
+        {
+          "at_ms": 5000,
+          "event": "clipboard.synced"
+        },
+        {
+          "at_ms": 8000,
+          "event": "clipboard.synced"
+        },
+        {
+          "at_ms": 9100,
+          "event": "clipboard.synced"
+        }
+      ],
+      "expect": [
+        1.0,
+        null,
+        1.0
+      ]
+    },
+    {
+      "name": "burst_caps_voices",
+      "env": {
+        "enabled": true,
+        "volume": 100,
+        "frequent": true,
+        "os_ui_sounds": true,
+        "os_input_feedback": true,
+        "dnd": false
+      },
+      "steps": [
+        {
+          "at_ms": 5000,
+          "event": "find.open"
+        },
+        {
+          "at_ms": 5010,
+          "event": "find.launch"
+        },
+        {
+          "at_ms": 5020,
+          "event": "find.copy"
+        },
+        {
+          "at_ms": 5030,
+          "event": "find.reveal"
+        },
+        {
+          "at_ms": 5040,
+          "event": "find.close"
+        },
+        {
+          "at_ms": 5050,
+          "event": "find.none"
+        }
+      ],
+      "expect": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        null,
+        null
+      ]
+    },
+    {
+      "name": "variant_uses_same_gate",
+      "env": {
+        "enabled": true,
+        "volume": 100,
+        "frequent": true,
+        "os_ui_sounds": true,
+        "os_input_feedback": true,
+        "dnd": false
+      },
+      "steps": [
+        {
+          "at_ms": 5000,
+          "event": "wheel.hover",
+          "arg": 2
+        },
+        {
+          "at_ms": 5030,
+          "event": "wheel.hover",
+          "arg": 3
+        }
+      ],
+      "expect": [
+        0.6,
+        null
+      ]
+    },
+    {
+      "name": "unknown_event_is_silent",
+      "env": {
+        "enabled": true,
+        "volume": 100,
+        "frequent": true,
+        "os_ui_sounds": true,
+        "os_input_feedback": true,
+        "dnd": false
+      },
+      "steps": [
+        {
+          "at_ms": 5000,
+          "event": "wheel.nonsense"
+        }
+      ],
+      "expect": [
+        null
+      ]
+    }
+  ]
+}
