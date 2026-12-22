@@ -56,6 +56,10 @@ Window {
     // backdrop the surface is the panel colour at 87 %.
     readonly property color paper: shelf.backdropActive ? Qt.alpha(Theme.panel, 0.87) : Theme.panel
     property int cursorIndex: -1
+    readonly property bool contextHasFile: {
+        const entry = tileData[contextItem];
+        return !!entry && String(entry.type).indexOf("text/") !== 0;
+    }
     property string contextItem: ""
     property string collectionToEdit: ""
     property string collectionMode: "new"
@@ -729,8 +733,9 @@ Window {
                     title: window.shelf.filter.length ? "Nothing matches \u201c" + window.shelf.filter + "\u201d" : window.shelf.picking ? "This collection is empty"
                         : welcome ? "Welcome to Arcade Shelf" : "Drop to collect"
                     text: window.shelf.filter.length ? "Try a different filter." : window.shelf.picking ? "Choose another collection to continue."
-                        : welcome ? "Drop files, text and links here to keep them for later; the originals stay where they are. Press " + window.shelf.shortcut + " to open Shelf from anywhere."
-                        : "Keep the originals right where they are. Paste (Ctrl+V) or drop files, text and links."
+                        : welcome ? "Drop files, text and links here to keep them for later; the originals stay where they are."
+                            + (window.shelf.shortcut.length ? " Press " + window.shelf.shortcut + " to open Shelf from anywhere." : "")
+                        : "Keep the originals right where they are. Paste (" + (Qt.platform.os === "osx" ? "⌘V" : "Ctrl+V") + ") or drop files, text and links."
                     Repeater {
                         model: !window.shelf.filter.length && !window.shelf.picking && grid.height > 220 && window.shelf.expanded ? window.shelf.sources : []
                         delegate: Button {
@@ -755,8 +760,10 @@ Window {
                         // A feedback message takes the bar for itself while it shows,
                         // instead of being drawn over the key hints (SH-3).
                         hints: window.shelf.message.length ? []
-                            : [{ keys: ["↵"], label: "Open" }, { keys: ["Space"], label: "Preview in Look" },
-                               { keys: ["Del"], label: "Remove" }, { keys: ["Esc"], label: "Close" }]
+                            : [{ keys: ["↵"], label: "Open" }]
+                              .concat(window.lookPreview ? [{ keys: ["Space"], label: "Preview in Look" }] : [])
+                              .concat([{ keys: ["Del"], label: "Remove" },
+                                       { keys: ["Esc"], label: window.shelf.filter.length ? "Clear filter" : "Close" }])
                         trailing: window.shelf.message.length ? window.shelf.message
                             : window.selectedCount ? Format.formatCount(window.selectedCount) + " selected" : ""
                     }
@@ -918,11 +925,12 @@ Window {
         sourceComponent: Component {
             Menu {
                 MenuItem { text: "Open"; shortcut: "Enter"; onTriggered: window.shelf.openItem(window.contextItem) }
-                MenuItem { text: "Show in folder"; iconName: "showInFolder"; onTriggered: window.shelf.revealItem(window.contextItem) }
+                // Text and links have no file to show or name.
+                MenuItem { objectName: "showInFolderItem"; text: "Show in folder"; iconName: "showInFolder"; visible: window.contextHasFile; height: visible ? implicitHeight : 0; onTriggered: window.shelf.revealItem(window.contextItem) }
                 MenuItem { text: "Preview in Look"; iconName: "eye"; shortcut: "Space"; visible: !!window.lookPreview; height: visible ? implicitHeight : 0; onTriggered: window.runOffer(window.lookPreview) }
                 MenuSeparator {}
                 MenuItem { text: "Copy"; iconName: "copy"; shortcut: "Ctrl+C"; onTriggered: window.shelf.copySelected("content") }
-                MenuItem { text: "Copy path"; onTriggered: window.shelf.copySelected("paths") }
+                MenuItem { text: "Copy path"; visible: window.contextHasFile; height: visible ? implicitHeight : 0; onTriggered: window.shelf.copySelected("paths") }
                 MenuItem { text: "Alias…"; iconName: "edit"; onTriggered: window.editAlias(window.contextItem) }
                 MenuSeparator {}
                 MenuItem { text: "Move earlier"; onTriggered: window.moveItem(-1) }
@@ -1085,7 +1093,9 @@ Window {
                                 kind: "small"
                                 text: ({ "network": "Uses the network", "uploads-content": "Uploads the content", "sends-to-device": "Sends it to another device",
                                          "persists": "Keeps a copy", "clipboard": "Changes the clipboard", "writes-files": "Writes files",
-                                         "overwrites-files": "Can overwrite files", "deletes-files": "Can delete files" })[effectRow.modelData] || effectRow.modelData
+                                         "overwrites-files": "Can overwrite files", "deletes-files": "Can delete files",
+                                         "executes-commands": "Runs commands", "window-control": "Moves or changes windows",
+                                         "opens-ui": "Opens a window", "launch-apps": "Starts apps" })[effectRow.modelData] || effectRow.modelData
                             }
                         }
                     }
@@ -1125,10 +1135,18 @@ Window {
                         textFormat: TextEdit.PlainText
                         color: Theme.text; selectionColor: Theme.accent; selectedTextColor: Theme.accentText
                         wrapMode: TextEdit.Wrap
-                        font.family: Theme.fontMono; font.pixelSize: Theme.monoSize
+                        // Results are data; a kept note is prose.
+                        font.family: window.shelf.analysisResult.prose ? Theme.fontSans : Theme.fontMono
+                        font.pixelSize: window.shelf.analysisResult.prose ? Theme.bodySize : Theme.monoSize
                     }
                 }
-                actions: [Button { variant: "primary"; text: "Done"; onClicked: analysisDialog.close() }]
+                actions: [
+                    Button {
+                        text: "Copy"
+                        onClicked: { analysisText.selectAll(); analysisText.copy(); analysisText.deselect(); analysisDialog.close(); }
+                    },
+                    Button { variant: "primary"; text: "Done"; onClicked: analysisDialog.close() }
+                ]
             }
         }
     }

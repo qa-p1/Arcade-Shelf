@@ -16,6 +16,10 @@ Run a compatible Box transformation or saved pipeline on selected Shelf content.
 
 Open Clipboard's explicit picker or use a compatible action to send eligible content to your devices. Clipboard owns device selection and privacy rules. Shelf does not maintain clipboard history.
 
+## Arcade Control
+
+Select a folder and choose Control's **Show folder sizes** to see what takes the space in it. The folder stays where it is.
+
 ## Arcade Find
 
 Use Find's **Add to Shelf** action to collect search results as file references. From an item, **Search in Find** opens Find for that file; **Find matching files** is available for text items.

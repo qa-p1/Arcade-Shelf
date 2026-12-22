@@ -245,6 +245,65 @@ private slots:
         QVERIFY(view.open());
         QCOMPARE(view.items("quick").size(), 1);
     }
+    // Until its undo ends a removed item is still in the store; nothing else may show it.
+    void aRemovedItemIsGoneEverywhereWhileItCanBeUndone()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        qputenv("ARCADE_HOME", (root.path() + "/link").toUtf8());
+        qputenv("ARCADE_DEV_BUILD", "1");
+        Service service(root.path() + "/shelf");
+        service.start();
+        QSignalSpy snapshots(&service, &Service::snapshot);
+        service.add({textContent("text/plain", "harbour one"), textContent("text/plain", "harbour two")});
+        QTRY_VERIFY(!snapshots.isEmpty());
+        const auto id = [&](int i) { return snapshots.last().at(1).toJsonArray().at(i).toObject()["id"].toString(); };
+        const auto count = [&] { return snapshots.last().at(0).toJsonArray().first().toObject()["count"].toInt(); };
+        const auto found = [&] { return service.searchQuery({{"query", "harbour"}})["items"].toArray().size(); };
+        QCOMPARE(count(), 2);
+        QCOMPARE(found(), 2);
+        const QString first = id(0), second = id(1);
+        service.remove({first});
+        QCOMPARE(count(), 1);
+        QCOMPARE(found(), 1);
+        service.undo();
+        QCOMPARE(count(), 2);
+        QCOMPARE(found(), 2);
+        // An action still holds the item: it stays hidden while the action runs, and is gone after it.
+        service.retain({first});
+        service.remove({first});
+        service.add({textContent("text/plain", "another")});
+        QCOMPARE(count(), 2);
+        QCOMPARE(id(0), second);
+        QCOMPARE(found(), 1);
+        service.reorder("quick", {id(1), second});
+        QCOMPARE(id(1), second);
+        service.release();
+        QCOMPARE(count(), 2);
+        service.stop();
+        qunsetenv("ARCADE_HOME");
+        qunsetenv("ARCADE_DEV_BUILD");
+    }
+    void quittingRightAfterARemovalKeepsIt()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        qputenv("ARCADE_HOME", (root.path() + "/link").toUtf8());
+        qputenv("ARCADE_DEV_BUILD", "1");
+        Service service(root.path() + "/shelf");
+        service.start();
+        QSignalSpy snapshots(&service, &Service::snapshot);
+        service.add({textContent("text/plain", "removed"), textContent("text/plain", "kept")});
+        QTRY_VERIFY(!snapshots.isEmpty());
+        service.remove({snapshots.last().at(1).toJsonArray().first().toObject()["id"].toString()});
+        service.stop();
+        Store view(root.path() + "/shelf");
+        QVERIFY(view.open());
+        QCOMPARE(view.items("quick").size(), 1);
+        QCOMPARE(view.items("quick").first().toObject()["text"].toString(), QString("kept"));
+        qunsetenv("ARCADE_HOME");
+        qunsetenv("ARCADE_DEV_BUILD");
+    }
     void restoreMayTurnOffLinkAfterReply()
     {
         QTemporaryDir root;

@@ -1,6 +1,7 @@
 #include "Controller.h"
 #include "ThumbnailProvider.h"
 #include <QApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QDragLeaveEvent>
@@ -294,6 +295,79 @@ private slots:
         QTRY_COMPARE(m_controller->count(), 0);
         QVERIFY(QFile::exists(a));
         QVERIFY(QFile::exists(b));
+    }
+    // A text item has no app to open it: Open shows all of it, also when Arcade Find asks.
+    void openingATextItemShowsAllOfIt()
+    {
+        QString text = "First line of the note\n";
+        while (text.size() < 5000) text += "more of the note\n"; // longer than a tile's preview keeps
+        m_controller->show();
+        m_controller->acceptDrop({}, text, "");
+        QTRY_COMPARE(m_controller->count(), 1);
+        QVERIFY(m_controller->analysisResult().isEmpty());
+        m_controller->openItem(m_controller->items()[0].toMap()["id"].toString());
+        QTRY_VERIFY(!m_controller->analysisResult().isEmpty());
+        QCOMPARE(m_controller->analysisResult()["title"].toString(), QString("First line of the note"));
+        QCOMPARE(m_controller->analysisResult()["formatted"].toString(), text);
+        QTRY_VERIFY(findText("Done"));
+        capture("text-item");
+        clickText("Done");
+        QTRY_VERIFY(m_controller->analysisResult().isEmpty());
+    }
+    void anEditedPictureGetsANewThumbnail()
+    {
+        const QString path = m_profile->path() + "/picture.png";
+        QImage image(32, 32, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QVERIFY(image.save(path));
+        m_controller->show();
+        m_controller->acceptDrop(QVariantList{QUrl::fromLocalFile(path)}, "", "");
+        QTRY_COMPARE(m_controller->count(), 1);
+        const auto source = [&] { return m_controller->items()[0].toMap()["thumbnail"].toString(); };
+        const QString before = source();
+        QVERIFY(before.startsWith("image://thumb/"));
+        image.fill(Qt::blue);
+        QVERIFY(image.save(path));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        QVERIFY(file.setFileTime(QDateTime::currentDateTime().addSecs(60), QFileDevice::FileModificationTime));
+        file.close();
+        m_controller->collapse();
+        m_controller->show(); // opening Shelf looks at its files again
+        QTRY_VERIFY(source() != before);
+    }
+    // One "Got it" ends both cards, and the What's new card of a release stays gone in the releases after it.
+    void introCardsGoForGoodOnceDismissed()
+    {
+        const auto open = [&]() -> QQuickWindow * {
+            m_controller->showSettings();
+            QQuickWindow *settings = nullptr;
+            [&] { QTRY_VERIFY((settings = settingsWindow())); }();
+            if (settings && !QTest::qWaitForWindowExposed(settings)) return nullptr;
+            return settings;
+        };
+        const auto shown = [&](QQuickWindow *settings, const char *card) {
+            auto *item = settings->findChild<QQuickItem *>(QString::fromLatin1(card));
+            return item && item->isVisible();
+        };
+        QQuickWindow *settings = open();
+        QVERIFY(settings);
+        QVERIFY(shown(settings, "welcomeCard"));
+        QVERIFY(!shown(settings, "whatsNewCard"));
+        clickIn(settings, findIn(settings, "", "Got it"));
+        QTRY_VERIFY(!shown(settings, "welcomeCard"));
+        QVERIFY(!shown(settings, "whatsNewCard"));
+    }
+    void everyOtherArcadeAppIsListed()
+    {
+        QStringList ids;
+        for (const auto &peer : m_controller->peers()) {
+            ids << peer.toMap()["id"].toString();
+            QVERIFY2(!peer.toMap()["about"].toString().isEmpty(), qPrintable(ids.last()));
+        }
+        for (const char *id : {"arcade.look", "arcade.lens", "arcade.box", "arcade.wheel", "arcade.clipboard", "arcade.find", "arcade.control", "arcade.tools"})
+            QVERIFY2(ids.contains(id), id);
+        QVERIFY(!ids.contains("arcade.shelf"));
     }
     void keyboardFilterAndPreferences()
     {

@@ -22,7 +22,7 @@ Give an item an **alias** from its right-click menu: a short word of your own th
 
 ## Open, copy and hand off items
 
-Use an item's context menu to open it, reveal a referenced file, copy or remove it. Double-click opens an item. Drag selected items from Shelf to another application. **Ctrl+C** copies selected content in a form another application can receive. **Delete** or **Backspace** removes selected entries from the collection; it never deletes the original file.
+Use an item's context menu to open it, reveal a referenced file, copy or remove it. Double-click opens an item: a file in its app, a link in your browser, and a text item in Shelf itself, with all of its text to read, select and copy. Drag selected items from Shelf to another application. **Ctrl+C** copies selected content in a form another application can receive. **Delete** or **Backspace** removes selected entries from the collection; it never deletes the original file. **Ctrl+Z** (or **Undo**) brings them back for 30 seconds.
 
 When an installed Arcade app offers a compatible action, Shelf can run it on the selection. Actions with effects such as sending content, writing files, changing the clipboard or persisting data ask you to confirm first. Progress and returned outputs appear in Shelf; image and temporary-file outputs become owned Shelf content.
 

@@ -150,6 +150,10 @@ void Service::start()
 }
 void Service::stop()
 {
+    // No undo after this: a removal still waiting for one is kept, or the items would be back next time.
+    m_retained.clear();
+    commitRemoval();
+    if (m_store) m_store->remove(std::exchange(m_deferredRemoval, {}));
     cancelPick();
     if (m_shortcutResponder) m_shortcutResponder->fail(ArcadeLink::Error::make("unavailable", "Shelf is stopping."));
     m_shortcutResponder.reset();
@@ -196,7 +200,7 @@ void Service::configureLifecycle(ArcadeLink::Server &server)
     server.status = [this] {
         return QJsonObject{{"mode", m_panelOpen.load() ? "foreground" : "background"},
                            {"shelf", m_store->activeShelf()},
-                           {"items", m_store->items(m_store->activeShelf()).size()},
+                           {"items", visible(m_store->items(m_store->activeShelf())).size()},
                            {"busy", busy()},
                            {"firstFrameMs", firstFrameJson()}};
     };
@@ -398,18 +402,37 @@ void Service::invoke(const QJsonObject &req, const ArcadeLink::Responder &r)
         emit pickRequested(m_multiple, m_pickTypes);
     } else r.fail(ArcadeLink::Error::make("unsupported_input", "Unknown Shelf action"));
 }
+QSet<QString> Service::hiddenIds() const
+{
+    QSet<QString> ids(m_pendingRemoval.begin(), m_pendingRemoval.end());
+    for (const auto &id : m_deferredRemoval) ids.insert(id);
+    return ids;
+}
+QJsonArray Service::visible(const QJsonArray &items) const
+{
+    const auto hidden = hiddenIds();
+    if (hidden.isEmpty()) return items;
+    QJsonArray shown;
+    for (const auto &item : items)
+        if (!hidden.contains(item.toObject().value(QStringLiteral("id")).toString())) shown.append(item);
+    return shown;
+}
 void Service::refresh()
 {
     if (!m_store) return;
     const QString active = m_store->activeShelf();
-    QJsonArray items = m_store->items(active);
-    if (!m_pendingRemoval.isEmpty()) {
-        QJsonArray visible;
-        for (const auto &item : items)
-            if (!m_pendingRemoval.contains(item.toObject().value(QStringLiteral("id")).toString())) visible.append(item);
-        items = visible;
+    const QJsonArray items = visible(m_store->items(active));
+    QJsonArray shelves = m_store->shelves();
+    for (const auto &id : hiddenIds()) {
+        const QString shelf = m_store->item(id).value(QStringLiteral("shelf")).toString();
+        for (auto entry : shelves) {
+            auto counted = entry.toObject();
+            if (shelf.isEmpty() || counted.value(QStringLiteral("id")).toString() != shelf) continue;
+            counted.insert(QStringLiteral("count"), counted.value(QStringLiteral("count")).toInt() - 1);
+            entry = counted;
+        }
     }
-    emit snapshot(m_store->shelves(), items, active, m_store->settings(), !m_undo.isEmpty() && m_undoShelf == active, m_store->portableOwnedBytes());
+    emit snapshot(shelves, items, active, m_store->settings(), !m_undo.isEmpty() && m_undoShelf == active, m_store->portableOwnedBytes());
 }
 // An undone removal never touched the store; a finished one is applied here, before anything else changes the
 // store (an add would otherwise find the hidden items still there), and its undo ends with it.
@@ -512,6 +535,9 @@ void Service::undo()
 void Service::reorder(QString shelf, QStringList ids)
 {
     commitRemoval();
+    // A removed item an action still uses isn't in the caller's list; it goes last until it is gone.
+    for (const auto &id : m_deferredRemoval)
+        if (!ids.contains(id) && m_store->item(id).value(QStringLiteral("shelf")).toString() == shelf) ids << id;
     if (!m_store->reorder(shelf, ids)) emit feedback("Couldn't reorder items.", false);
     refresh();
 }
@@ -566,13 +592,16 @@ void Service::exportPortableSettings(QString path, bool includeOwned)
     qint64 includedBytes = 0;
     int omittedItems = 0;
     QString error;
+    // What was just removed doesn't belong in a backup made after it.
+    commitRemoval();
+    refresh();
     if (!m_store || !m_store->exportPortable(path, includeOwned, &includedBytes, &omittedItems, &error)) {
         emit feedback(error.isEmpty() ? QStringLiteral("Couldn't export the Shelf backup.") : error, false);
         return;
     }
     QString message = QStringLiteral("Shelf backup exported.");
     if (!includeOwned && omittedItems > 0)
-        message += QStringLiteral(" %1 owned item(s) were left out.").arg(omittedItems);
+        message += omittedItems == 1 ? QStringLiteral(" 1 item Shelf keeps itself was left out.") : QStringLiteral(" %1 items Shelf keeps itself were left out.").arg(omittedItems);
     else if (includeOwned)
         message += QStringLiteral(" %1 of owned content included.").arg(QLocale().formattedDataSize(includedBytes, 1, QLocale::DataSizeSIFormat));
     emit feedback(message, false);
@@ -593,7 +622,7 @@ void Service::importPortableSettings(QString path)
     clearUndo();
     publish();
     refresh();
-    emit feedback(QStringLiteral("Shelf backup restored (%1 item(s)).").arg(importedItems), false);
+    emit feedback(importedItems == 1 ? QStringLiteral("Shelf backup restored, with 1 item.") : QStringLiteral("Shelf backup restored, with %1 items.").arg(importedItems), false);
 }
 void Service::completePick(QStringList ids)
 {
@@ -635,9 +664,11 @@ void Service::retain(QStringList ids) { m_retained = std::move(ids); }
 void Service::release()
 {
     m_retained.clear();
-    auto ids = m_deferredRemoval;
-    m_deferredRemoval.clear();
-    if (!ids.isEmpty()) remove(ids);
+    // Already hidden, and their undo is over: just finish the removal.
+    const auto ids = std::exchange(m_deferredRemoval, {});
+    if (ids.isEmpty()) return;
+    if (!m_store->remove(ids)) emit feedback("Couldn't remove the selected items.", false);
+    refresh();
 }
 namespace {
 QMutex firstFrameMutex;
@@ -680,7 +711,7 @@ QJsonObject Service::searchQuery(const QJsonObject &params)
 {
     if (!m_store || !m_store->settings()["linkEnabled"].toBool(true)) return {{"items", QJsonArray{}}};
     const int limit = ArcadeLink::Search::effectiveLimit(params.value(QStringLiteral("limit")));
-    return {{"items", Search::query(m_store->allItems(), params.value(QStringLiteral("query")).toString(), limit)}};
+    return {{"items", Search::query(visible(m_store->allItems()), params.value(QStringLiteral("query")).toString(), limit)}};
 }
 void Service::searchRun(const QJsonObject &params, const ArcadeLink::Responder &r)
 {
@@ -692,7 +723,7 @@ void Service::searchRun(const QJsonObject &params, const ArcadeLink::Responder &
     const QString action = params.value(QStringLiteral("action")).toString();
     // The caller's copy of the row is never trusted: the item is looked up again here.
     QJsonObject item;
-    for (const auto &v : m_store->allItems())
+    for (const auto &v : visible(m_store->allItems()))
         if (v.toObject().value(QStringLiteral("id")).toString() == id) item = v.toObject();
     if (item.isEmpty()) {
         r.fail(ArcadeLink::Error::make("internal", "That item is no longer on Shelf", "not_found"));

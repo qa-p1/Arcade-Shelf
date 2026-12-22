@@ -48,7 +48,7 @@
         },
         {
           "id": "undo-addition",
-          "title": "Undo the last addition",
+          "title": "Undo the last addition or removal",
           "keys": {
             "default": "Ctrl+Z",
             "macos": "Super+Z"

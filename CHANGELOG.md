@@ -5,6 +5,33 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Open a text item to read all of it.** Double-click, Enter, **Open** in the menu and **Open** in Arcade Find show the
+  whole text, to read and copy. Before, all of them did nothing.
+- Settings > Connected apps lists Arcade Control, and says what each app does together with Shelf.
+
+### Changed
+- The footer offers **Preview in Look** only when Look can preview the selection, and says **Clear filter** for Escape
+  while you are filtering. **Show in folder** and **Copy path** no longer appear for text and links, which have neither.
+- Before an app runs commands or moves windows, the question says so in words instead of showing an internal name.
+
+### Fixed
+- **The What's new card goes away.** In 1.5.0, **Got it** left the card in Settings for good. It also describes 1.5 now.
+- **A removed item stays removed when you quit.** Quitting within the 30 seconds a removal can be undone brought the
+  item back at the next start.
+- **A removed item is gone everywhere at once.** Until its undo ended it still counted in its collection, was still
+  found by Arcade Find, and could come back into view while another app was using it.
+- **An edited picture gets a new thumbnail.** The tile kept the old one until Shelf restarted.
+- **Text that starts with an empty line can be added.** Shelf refused it, and everything added together with it. The
+  first line that has text in it is now the item's name.
+- **A backup can always be restored.** Import refused a backup when the storage limit had been lowered below what Shelf
+  already kept, when an item's name was longer than 180 characters, or after long use. A backup too big to restore is no
+  longer written; Shelf says so.
+- **On macOS, updating with "Start at login" off turns it off.** The installer looked for the login entry under its old
+  name and left the real one.
+- The welcome text no longer says "Press  to open Shelf" when no shortcut is set.
+- When the desktop asks you to confirm the shortcut, you have two minutes instead of 30 seconds.
+
 ## [1.5.0] - 2026-12-15
 
 ### Added
