@@ -11,7 +11,7 @@
 | Select all visible items | Ctrl+A | Ctrl+A | ⌘A |
 | Copy selected content | Ctrl+C | Ctrl+C | ⌘C |
 | Collect supported clipboard content | Ctrl+V | Ctrl+V | ⌘V |
-| Undo the last addition | Ctrl+Z | Ctrl+Z | ⌘Z |
+| Undo the last addition or removal | Ctrl+Z | Ctrl+Z | ⌘Z |
 | Focus the collection filter | Ctrl+F | Ctrl+F | ⌘F |
 | Remove selected items from this collection | Delete<br>Backspace | Delete<br>Backspace | ⌦<br>⌫ |
 | Open the focused item or confirm a picker selection | Enter<br>NumpadEnter | Enter<br>NumpadEnter | ↩<br>NumpadEnter |

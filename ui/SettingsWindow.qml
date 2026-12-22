@@ -8,9 +8,8 @@ import Arcade
 // only while it is open.
 Window {
     id: root
-    readonly property string whatsNewMinor: "1.4"
     readonly property bool welcomeVisible: root.shelf.preferences.welcomeSeen === false
-    readonly property bool whatsNewVisible: (root.shelf.preferences.whatsNewSeen || "") !== whatsNewMinor
+    readonly property bool whatsNewVisible: (root.shelf.preferences.whatsNewSeen || "") !== root.shelf.whatsNew
     required property ShelfController shelf
     objectName: "settingsWindow"
     title: "Settings — Arcade Shelf"
@@ -113,8 +112,8 @@ Window {
                 objectName: "whatsNewCard"
                 visible: !root.welcomeVisible && root.whatsNewVisible
                 width: parent.width
-                title: "What's new in Arcade Shelf " + root.whatsNewMinor
-                text: "Tiles say each thing once and move with a spring, Arcade Find lists your Shelf items, an alias finds an item first, and Send to Shelf keeps results from other Arcade apps."
+                title: "What's new in Arcade Shelf " + root.shelf.whatsNew
+                text: "Shelf has sounds: a soft one when it opens, when something lands and when you take it out again. Turn them down or off under General."
                 Button { text: "Got it"; onClicked: root.shelf.dismissIntro() }
             }
 
@@ -349,9 +348,8 @@ Window {
                         required property var modelData
                         readonly property bool installed: modelData.installed !== false
                         title: modelData.name || modelData.id
-                        subtitle: !installed ? "Not installed"
-                            : modelData.linkEnabled === false ? "Arcade Link is off in that app."
-                            : "Installed"
+                        // What the two apps do together; an installed one with its connection off says that instead.
+                        subtitle: installed && modelData.linkEnabled === false ? "Arcade Link is off in that app." : modelData.about
                         leading: Component { GlyphTile { appId: peerRow.modelData.id; size: Theme.tile } }
                         Switch {
                             visible: peerRow.installed

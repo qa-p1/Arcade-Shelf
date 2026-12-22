@@ -30,6 +30,17 @@
 #include <thread>
 
 namespace Shelf {
+namespace {
+// A text content's words: inline, or in the file a large one is handed over as.
+QString contentText(const QJsonObject &content)
+{
+    if (content.contains("path")) {
+        QFile file(content["path"].toString());
+        if (file.open(QIODevice::ReadOnly) && file.size() <= 16 * 1024 * 1024) return QString::fromUtf8(file.readAll());
+    }
+    return content["text"].toString();
+}
+} // namespace
 Controller::Controller(QString root, bool background, QObject *parent)
     : QObject(parent), m_service(new Service(root, nullptr, background)), m_peers(this), m_desktop(this), m_backdrop(this), m_fullscreen(this), m_root(std::move(root)), m_visible(!background)
 {
@@ -358,7 +369,7 @@ QVariantList Controller::items() const
     for (const int index : Search::filter(m_items, m_filter)) {
         auto o = m_items.at(index).toObject();
         if (!eligible(o)) continue;
-        if ((o["type"] == "file/image" || o["type"] == "file/svg") && o["available"].toBool()) o["thumbnail"] = "image://thumb/" + QString::fromLatin1(QUrl::toPercentEncoding(o["path"].toString()));
+        if ((o["type"] == "file/image" || o["type"] == "file/svg") && o["available"].toBool()) o["thumbnail"] = "image://thumb/" + QString::fromLatin1(QUrl::toPercentEncoding(o["path"].toString())) + "?v=" + QString::number(o["modified"].toInteger());
         m_itemsCache << o.toVariantMap();
     }
     m_itemsCacheValid = true;
@@ -409,16 +420,20 @@ QVariantList Controller::peers() const
 {
     QVariantList rows;
     QSet<QString> known;
+    // Names and what each app does with Shelf come from the shared app list, so an app added to it later shows up too.
+    const auto catalog = ArcadeLink::Catalog::load(ArcadeLink::Locations::discover());
     for (auto v : m_peers.manifests()) {
         auto o = v.toObject();
         if (o["id"] == AppId) continue;
         const QString id = o["id"].toString();
         known.insert(id);
-        rows << QVariantMap{{"id", id}, {"name", o["name"].toString()}, {"version", o["version"].toString()}, {"installed", true}, {"running", o["running"].toBool()}, {"enabled", m_settings["peers"].toObject()[id].toBool(true)}, {"linkEnabled", o["settings"].toObject()["linkEnabled"].toBool(true)}};
+        rows << QVariantMap{{"id", id}, {"name", o["name"].toString()}, {"about", catalog.pair(AppId, id)}, {"version", o["version"].toString()}, {"installed", true}, {"running", o["running"].toBool()}, {"enabled", m_settings["peers"].toObject()[id].toBool(true)}, {"linkEnabled", o["settings"].toObject()["linkEnabled"].toBool(true)}};
     }
-    for (const auto &id : QStringList{"arcade.look", "arcade.lens", "arcade.box", "arcade.wheel", "arcade.clipboard", "arcade.find", "arcade.tools"}) {
-        if (!known.contains(id)) rows << QVariantMap{{"id", id}, {"name", ArcadeLink::appName(id)}, {"installed", false}, {"enabled", true}, {"linkEnabled", false}};
-    }
+    for (const auto &id : catalog.appIds() + QStringList{ArcadeLink::Ids::Tools})
+        if (id != AppId && !known.contains(id)) {
+            known.insert(id);
+            rows << QVariantMap{{"id", id}, {"name", catalog.name(id)}, {"about", catalog.pair(AppId, id)}, {"installed", false}, {"enabled", true}, {"linkEnabled", false}};
+        }
     return rows;
 }
 QString Controller::shortcutWarning() const
@@ -701,20 +716,20 @@ void Controller::acceptDrop(QVariant urls, QString text, QString html)
 void Controller::stageImage(QImage image)
 {
     if (image.isNull() || image.sizeInBytes() > m_settings["quotaBytes"].toInteger(512 * 1024 * 1024)) {
-        feedback("This image exceeds the storage limit.");
+        feedback("Couldn't keep this image. It is larger than the storage limit in Settings.");
         return;
     }
     m_sounds.dropStarted();
     QMetaObject::invokeMethod(m_service, [this, image] {
         const QString dir = ArcadeLink::Locations::discover().handoff + "/" + QUuid::createUuid().toString(QUuid::Id128);
         if (!ArcadeLink::ensurePrivateDir(dir)) {
-            emit m_service->feedback("Couldn't stage this image.", false);
+            emit m_service->feedback("Couldn't save this image.", false);
             return;
         }
         const QString path = dir + "/image.png";
         if (!image.save(path, "PNG")) {
             QDir().rmdir(dir);
-            emit m_service->feedback("Couldn't stage this image.", false);
+            emit m_service->feedback("Couldn't save this image.", false);
             return;
         }
         QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
@@ -815,8 +830,30 @@ void Controller::openObject(const QJsonObject &o)
         feedback("Couldn't open this item. Its original was moved or deleted.");
         return;
     }
-    if (o["type"] == "text/url") QDesktopServices::openUrl(QUrl(o["text"].toString()));
+    const QString type = o["type"].toString();
+    if (type == "text/url") QDesktopServices::openUrl(QUrl(o["text"].toString()));
+    else if (type.startsWith("text/")) showText(o["id"].toString(), o["name"].toString());
     else if (!o["path"].toString().isEmpty()) m_desktop.open(o["path"].toString());
+}
+// Text has no app of its own to open: the panel shows all of it (a tile holds only its first lines).
+void Controller::showText(const QString &id, const QString &name)
+{
+    QPointer<Controller> guard(this);
+    QMetaObject::invokeMethod(m_service, [this, id, name, guard] {
+        m_service->selectedContents({id}, [guard, name](QJsonArray content, ArcadeLink::Error error) {
+            if (!guard) return;
+            QMetaObject::invokeMethod(guard, [guard, name, content, error] {
+                if (!guard) return;
+                if (error.isError() || content.isEmpty()) {
+                    guard->feedback(error.isError() ? error.userMessage("Arcade Shelf") : QStringLiteral("Couldn't open this item."));
+                    return;
+                }
+                guard->m_analysis = {{"title", name.isEmpty() ? QStringLiteral("Text") : name}, {"formatted", contentText(content.first().toObject())}, {"prose", true}};
+                guard->show();
+                emit guard->changed();
+            });
+        });
+    });
 }
 void Controller::revealItem(QString id)
 {
@@ -836,7 +873,8 @@ void Controller::setAlias(QString id, QString alias)
 void Controller::dismissIntro()
 {
     saveSetting("welcomeSeen", true);
-    saveSetting("whatsNewSeen", QStringLiteral(SHELF_VERSION).section('.', 0, 1));
+    // The card's own version, not Shelf's: a release without a new card must not bring the old one back.
+    saveSetting("whatsNewSeen", whatsNew());
 }
 void Controller::clearLearned()
 {
@@ -871,12 +909,7 @@ void Controller::copyIds(const QStringList &ids, QString mode)
                         if (o.contains("path")) urls << QUrl::fromLocalFile(o["path"].toString());
                         for (auto p : o["paths"].toArray()) urls << QUrl::fromLocalFile(p.toString());
                     } else {
-                        QString t = o["text"].toString();
-                        if (o.contains("path")) {
-                            QFile f(o["path"].toString());
-                            if (f.open(QIODevice::ReadOnly) && f.size() <= 16 * 1024 * 1024) t = QString::fromUtf8(f.readAll());
-                        }
-                        text << t;
+                        text << contentText(o);
                         html += o["html"].toString();
                     }
                 }

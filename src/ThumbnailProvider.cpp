@@ -162,7 +162,9 @@ QQuickImageResponse *ThumbnailProvider::requestImageResponse(const QString &id, 
 {
     QSize size = !requestedSize.isEmpty() ? requestedSize : QSize(320, 240);
     size = size.boundedTo(QSize(640, 480));
-    auto *response = new Response(QUrl::fromPercentEncoding(id.toUtf8()), size, m_cache);
+    // "<path, percent-encoded>?v=<change time>": the time only makes an edited picture a new address.
+    const auto version = id.lastIndexOf(QStringLiteral("?v="));
+    auto *response = new Response(QUrl::fromPercentEncoding((version < 0 ? id : id.left(version)).toUtf8()), size, m_cache);
     m_pool.start(response);
     return response;
 }

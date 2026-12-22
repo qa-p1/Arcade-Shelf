@@ -2,6 +2,7 @@
 #include "Identity.h"
 #include "core/Store.h"
 #include "ArcadeLink.h"
+#include <QSet>
 #include <QObject>
 #include <QTimer>
 #include <atomic>
@@ -101,6 +102,9 @@ private:
     std::optional<ArcadeLink::Responder> m_shortcutResponder;
     QString m_requestedShortcut, m_trayState = QStringLiteral("own"), m_installMethod;
     QTimer m_pickTimer;
+    // Items the user removed that the store still holds: the removal can be undone, or a running action uses them.
+    QSet<QString> hiddenIds() const;
+    QJsonArray visible(const QJsonArray &items) const;
     QStringList m_pickTypes, m_undo, m_retained, m_deferredRemoval, m_pendingRemoval;
     QString m_undoShelf;
     QTimer m_removalTimer;

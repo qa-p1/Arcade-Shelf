@@ -27,6 +27,7 @@ class Controller : public QObject {
     Q_PROPERTY(QVariantList offers READ offers NOTIFY changed)
     Q_PROPERTY(QVariantList sources READ sources NOTIFY changed)
     Q_PROPERTY(QVariantList peers READ peers NOTIFY changed)
+    Q_PROPERTY(QString whatsNew READ whatsNew CONSTANT)
     Q_PROPERTY(QVariantMap preferences READ preferences NOTIFY changed)
     Q_PROPERTY(QVariantMap analysisResult READ analysisResult NOTIFY changed)
     // The platform backdrop behind the surface (Backdrop stays out of QML).
@@ -169,6 +170,8 @@ public:
     Q_INVOKABLE void clearLearned();
     // The welcome and What's new cards go once dismissed.
     Q_INVOKABLE void dismissIntro();
+    // The release the What's new card in ui/SettingsWindow.qml describes; change the two together.
+    static QString whatsNew() { return QStringLiteral("1.5"); }
     Q_INVOKABLE void dragSelected();
     Q_INVOKABLE void reorderItem(QString id, QString beforeId);
     Q_INVOKABLE void createShelf(QString name, bool temporary = false);
@@ -232,6 +235,7 @@ signals:
 private:
     bool eventFilter(QObject *watched, QEvent *event) override;
     void openObject(const QJsonObject &item);
+    void showText(const QString &id, const QString &name);
     void copyIds(const QStringList &ids, QString mode);
     void recordUse(const QStringList &ids);
     void stageImage(QImage image);

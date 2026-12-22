@@ -165,6 +165,10 @@ QJsonObject rowItem(QSqlQuery &q, bool preview = false)
     if (info.regular && result.value(QStringLiteral("type")).toString().startsWith(QStringLiteral("file/")))
         result.insert(QStringLiteral("size"), info.size);
     if (preview) {
+        // When the picture last changed, so an edited one gets a new thumbnail.
+        const QString type = result.value(QStringLiteral("type")).toString();
+        if (info.exists && (type == QStringLiteral("file/image") || type == QStringLiteral("file/svg")))
+            result.insert(QStringLiteral("modified"), QFileInfo(path).lastModified().toMSecsSinceEpoch());
         const auto text = result.value(QStringLiteral("text")).toString();
         const auto html = result.value(QStringLiteral("html")).toString();
         result.insert(QStringLiteral("textTruncated"), text.size() > 2048 ||
