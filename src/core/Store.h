@@ -53,6 +53,8 @@ public:
     bool pinShelf(QString id, bool pin);
     bool reorderShelves(QStringList ids);
     QJsonObject settings();
+    // What a text is called in the list: the name it came with, or its first line that isn't blank.
+    static QString textName(const QString &given, const QString &text);
     bool saveSettings(QJsonObject settings);
     qint64 portableOwnedBytes();
     bool exportPortable(const QString &path, bool includeOwned, qint64 *includedBytes = nullptr,

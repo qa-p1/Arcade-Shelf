@@ -170,14 +170,22 @@ bool handoffToTools(const InstallSpec &spec, const ArcadeInstall::Environment &e
 bool macLogin(const InstallSpec &spec, const ArcadeInstall::Environment &env, const QString &executable,
               bool enabled, QString *path, QString *error)
 {
-    const QString target = env.home + QStringLiteral("/Library/LaunchAgents/") + spec.app.id + QStringLiteral(".plist");
+    // The entry Settings uses, and the one from before 0.4, named after the app id.
+    const auto entry = [&](const QString &label) { return env.home + QStringLiteral("/Library/LaunchAgents/") + label + QStringLiteral(".plist"); };
+    const QString target = entry(spec.app.desktopId), legacy = entry(spec.app.id);
     const QByteArray marker = (spec.app.name + QStringLiteral(" managed login entry")).toUtf8();
-    QFile existing(target);
-    if (QFileInfo::exists(target) && (!existing.open(QIODevice::ReadOnly) || !existing.read(65536).contains(marker))) {
+    const auto owned = [&marker](const QString &file) {
+        QFile existing(file);
+        return existing.open(QIODevice::ReadOnly) && existing.read(65536).contains(marker);
+    };
+    if (QFileInfo::exists(target) && !owned(target)) {
         *error = QStringLiteral("An unrelated login entry already uses Shelf's name.");
         return false;
     }
-    existing.close();
+    if (legacy != target && owned(legacy) && !QFile::remove(legacy)) {
+        *error = QStringLiteral("Couldn't remove the old login entry.");
+        return false;
+    }
     if (!enabled) return !QFileInfo::exists(target) || QFile::remove(target);
     if (!QDir().mkpath(QFileInfo(target).absolutePath())) {
         *error = QStringLiteral("Couldn't create the login directory.");
@@ -191,7 +199,7 @@ bool macLogin(const InstallSpec &spec, const ArcadeInstall::Environment &env, co
     xml.writeAttribute(QStringLiteral("version"), QStringLiteral("1.0"));
     xml.writeStartElement(QStringLiteral("dict"));
     xml.writeTextElement(QStringLiteral("key"), QStringLiteral("Label"));
-    xml.writeTextElement(QStringLiteral("string"), spec.app.id);
+    xml.writeTextElement(QStringLiteral("string"), spec.app.desktopId);
     xml.writeTextElement(QStringLiteral("key"), QStringLiteral("ProgramArguments"));
     xml.writeStartElement(QStringLiteral("array"));
     xml.writeTextElement(QStringLiteral("string"), executable);

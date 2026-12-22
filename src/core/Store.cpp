@@ -11,6 +11,7 @@
 #include <QSet>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QStringTokenizer>
 #include <QStringDecoder>
 #include <QUuid>
 #include <QUrl>
@@ -341,7 +342,7 @@ Input resolveInput(const QJsonValue &value, qint64 quota, qint64 used)
     }
     if (r.textContent) {
         if (r.key.isEmpty()) r.key = QStringLiteral("text:") + QString::fromLatin1(QCryptographicHash::hash(r.type.toUtf8() + '\0' + r.text.toUtf8() + '\0' + r.html.toUtf8(), QCryptographicHash::Sha256).toHex());
-        r.name = c.value(QStringLiteral("name")).toString(r.text.section(QLatin1Char('\n'), 0, 0).simplified().left(80));
+        r.name = Store::textName(c.value(QStringLiteral("name")).toString(), r.text);
     }
     return r;
 }
@@ -660,6 +661,22 @@ bool Store::setActiveShelf(QString id)
     q.prepare(QStringLiteral("INSERT OR REPLACE INTO meta(key,value) VALUES('activeShelf',?)"));
     q.addBindValue(id);
     return q.exec();
+}
+
+QString Store::textName(const QString &given, const QString &text)
+{
+    // The given name, or the first line with something in it; never empty, never half a character at the end.
+    const auto cut = [](QString name, qsizetype length) {
+        name.remove(QChar::Null);
+        name = name.simplified();
+        if (name.size() > length) name.truncate(name.at(length - 1).isHighSurrogate() ? length - 1 : length);
+        return name;
+    };
+    const QString name = cut(given, 180);
+    if (!name.isEmpty()) return name;
+    for (const auto line : QStringTokenizer(text, u'\n'))
+        if (const QString first = cut(line.left(1000).toString(), 80); !first.isEmpty()) return first;
+    return QStringLiteral("Text");
 }
 
 QJsonObject Store::settings()

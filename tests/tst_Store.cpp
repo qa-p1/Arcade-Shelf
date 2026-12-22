@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QProcess>
+#include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QSysInfo>
 #include <QTemporaryDir>
@@ -489,6 +490,77 @@ private slots:
             QVERIFY(QFileInfo::exists(ownedPath));
         }
         QVERIFY(QDir(handoff).removeRecursively());
+    }
+
+    void aTextIsNamedAfterItsFirstLineWithText()
+    {
+        QCOMPARE(Store::textName({}, "\n\n  Dear all,\nmore"), QString("Dear all,"));
+        QCOMPARE(Store::textName(" Given  name ", "text"), QString("Given name"));
+        QCOMPARE(Store::textName(QString(QChar(0)), " \n\t"), QString("Text"));
+        // A long line ends before a character it would cut in half.
+        QCOMPARE(Store::textName({}, QString(79, 'a') + QString::fromUtf8("\xF0\x9F\x98\x80")), QString(79, 'a'));
+    }
+
+    // Whatever Shelf can hold, its own backup must bring back.
+    void everyBackupCanBeRestored()
+    {
+        QTemporaryDir d;
+        const QString root = d.path() + "/source", backup = d.path() + "/all.arcade-shelf";
+        const QString longName = QString(230, 'n') + ".pdf";
+        const QString external = writeFile(d.path() + '/' + longName, QByteArray("reference"));
+        QString shelf;
+        {
+            Store source(root);
+            QVERIFY(source.open());
+            shelf = source.createShelf("Much used");
+            const auto added = source.add({text("\n  second line\nthird"), text(" \n "), file(external, "file/pdf")}, {{"shelf", shelf}});
+            QVERIFY2(!added.error.isError(), qPrintable(added.error.message + QJsonDocument(added.result).toJson()));
+            QCOMPARE(added.addedIds.size(), 3);
+            // The first line with something in it names a text.
+            QCOMPARE(source.items(shelf).first().toObject()["name"].toString(), QString("second line"));
+            QVERIFY(!source.items(shelf).at(1).toObject()["name"].toString().isEmpty());
+            // The limit was lowered after the items were kept.
+            QVERIFY(source.saveSettings({{"quotaBytes", 1}}));
+        }
+        {
+            // Years of adding and removing: positions only go up. Earlier versions kept a text without a name.
+            auto db = QSqlDatabase::addDatabase("QSQLITE", "positions");
+            db.setDatabaseName(root + "/shelf.sqlite3");
+            QVERIFY(db.open());
+            QSqlQuery query(db);
+            QVERIFY(query.exec("UPDATE items SET position=position+50000"));
+            QVERIFY(query.exec("UPDATE shelves SET position=position+5000"));
+            QVERIFY(query.exec("UPDATE items SET name='' WHERE name='second line'"));
+            db.close();
+        }
+        QSqlDatabase::removeDatabase("positions");
+        Store source(root);
+        QVERIFY(source.open());
+        QString error;
+        QVERIFY2(source.exportPortable(backup, true, nullptr, nullptr, &error), qPrintable(error));
+        Store restored(d.path() + "/restored");
+        QVERIFY(restored.open());
+        int count = -1;
+        QVERIFY2(restored.importPortable(backup, &count, &error), qPrintable(error));
+        QCOMPARE(count, 3);
+        const auto items = restored.items(shelf);
+        QCOMPARE(items.size(), 3);
+        QCOMPARE(items[0].toObject()["text"].toString(), QString("\n  second line\nthird"));
+        QCOMPARE(items[0].toObject()["name"].toString(), QString("second line"));
+        QCOMPARE(items[2].toObject()["name"].toString(), longName);
+    }
+
+    void aBackupThatCouldNotBeRestoredIsNotWritten()
+    {
+        QTemporaryDir d;
+        Store source(d.path() + "/source");
+        QVERIFY(source.open());
+        for (int i = 0; i < 256; ++i) QVERIFY(!source.createShelf(QString::number(i)).isEmpty());
+        QString error;
+        const QString backup = d.path() + "/many.arcade-shelf";
+        QVERIFY(!source.exportPortable(backup, true, nullptr, nullptr, &error));
+        QVERIFY2(error.contains("256"), qPrintable(error));
+        QVERIFY(!QFileInfo::exists(backup));
     }
 
     void collectionsReorderingAndRecovery()

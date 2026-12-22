@@ -22,6 +22,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - **A removed item is gone everywhere at once.** Until its undo ended it still counted in its collection, was still
   found by Arcade Find, and could come back into view while another app was using it.
 - **An edited picture gets a new thumbnail.** The tile kept the old one until Shelf restarted.
+- **Text that starts with an empty line can be added.** Shelf refused it, and everything added together with it. The
+  first line that has text in it is now the item's name.
+- **A backup can always be restored.** Import refused a backup when the storage limit had been lowered below what Shelf
+  already kept, when an item's name was longer than 180 characters, or after long use. A backup too big to restore is no
+  longer written; Shelf says so.
+- **On macOS, updating with "Start at login" off turns it off.** The installer looked for the login entry under its old
+  name and left the real one.
 - The welcome text no longer says "Press  to open Shelf" when no shortcut is set.
 
 ## [1.5.0] - 2026-12-15

@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QRegularExpression>
@@ -31,6 +32,7 @@ constexpr quint64 MaxManifestBytes = 32ULL * 1024 * 1024;
 constexpr quint64 MaxPortableBytes = 64ULL * 1024 * 1024 * 1024 + MaxManifestBytes + 16;
 constexpr int MaxPortableItems = 10000;
 constexpr int MaxPortableShelves = 256;
+constexpr int MaxNameLength = 4096; // file names go up to 255; earlier versions kept any name a text came with
 constexpr qint64 MaxInlineBytes = 256 * 1024;
 constexpr qint64 MaxOwnedBytes = 64LL * 1024 * 1024 * 1024;
 constexpr qint64 MaxJsonInteger = 9007199254740991LL;
@@ -277,7 +279,7 @@ bool Store::exportPortable(const QString &path, bool includeOwned, qint64 *inclu
                                    {QStringLiteral("name"), shelfQuery.value(1).toString()},
                                    {QStringLiteral("temporary"), shelfQuery.value(2).toBool()},
                                    {QStringLiteral("pinned"), shelfQuery.value(3).toBool()},
-                                   {QStringLiteral("position"), shelfQuery.value(4).toInt()},
+                                   {QStringLiteral("position"), shelves.size()}, // only the order matters
                                    {QStringLiteral("created"), shelfQuery.value(5).toLongLong()}});
     }
     QSqlQuery itemQuery(m_db);
@@ -288,6 +290,7 @@ bool Store::exportPortable(const QString &path, bool includeOwned, qint64 *inclu
     QStringList sourcePaths;
     QList<qint64> sourceSizes;
     QList<QByteArray> sourceHashes;
+    QHash<QString, int> positions;
     while (itemQuery.next()) {
         const bool owned = itemQuery.value(8).toBool();
         const QString sourcePath = itemQuery.value(4).toString();
@@ -300,7 +303,7 @@ bool Store::exportPortable(const QString &path, bool includeOwned, qint64 *inclu
                          {QStringLiteral("name"), itemQuery.value(3).toString()},
                          {QStringLiteral("size"), itemQuery.value(7).toLongLong()},
                          {QStringLiteral("owned"), owned},
-                         {QStringLiteral("position"), itemQuery.value(9).toInt()},
+                         {QStringLiteral("position"), positions[itemQuery.value(1).toString()]++}, // only the order matters
                          {QStringLiteral("created"), itemQuery.value(10).toLongLong()}};
         if (!owned) item.insert(QStringLiteral("path"), sourcePath);
         else if (sourcePath.isEmpty()) {
@@ -331,6 +334,9 @@ bool Store::exportPortable(const QString &path, bool includeOwned, qint64 *inclu
         }
         items.append(item);
     }
+    // A backup Shelf wouldn't restore is worse than none.
+    if (shelves.size() > MaxPortableShelves) return fail(QStringLiteral("A backup holds up to %1 collections. Remove some, then export again.").arg(MaxPortableShelves));
+    if (items.size() > MaxPortableItems) return fail(QStringLiteral("A backup holds up to %1 items. Remove some, then export again.").arg(MaxPortableItems));
     if (contentBytes > MaxOwnedBytes) return fail(QStringLiteral("Owned content exceeds the portable backup limit."));
 
     const QJsonObject prefs = portablePreferences(settings());
@@ -418,11 +424,6 @@ bool Store::importPortable(const QString &path, int *importedItems, QString *err
     const QJsonObject importedPreferences = manifest.value(QStringLiteral("preferences")).toObject();
     QString validationError;
     if (!validatePortablePreferences(importedPreferences, &validationError)) return fail(validationError);
-    QJsonObject resultingSettings = settings();
-    for (auto it = importedPreferences.begin(); it != importedPreferences.end(); ++it) resultingSettings.insert(it.key(), it.value());
-    qint64 importedQuota = 0;
-    if (!numericInteger(resultingSettings.value(QStringLiteral("quotaBytes")), 0, MaxOwnedBytes, &importedQuota))
-        return fail(QStringLiteral("The resulting Shelf storage quota is invalid."));
 
     QSet<QString> shelfIds;
     bool hasQuick = false;
@@ -435,7 +436,7 @@ bool Store::importPortable(const QString &path, int *importedItems, QString *err
         if ((id != QStringLiteral("quick") && !validId(id, QStringLiteral("sh_"))) || shelfIds.contains(id) ||
             !safeText(name) || name.trimmed() != name || name.size() > 100 ||
             !shelf.value(QStringLiteral("temporary")).isBool() || !shelf.value(QStringLiteral("pinned")).isBool() ||
-            !numericInteger(shelf.value(QStringLiteral("position")), 0, MaxPortableShelves, &ignored) ||
+            !numericInteger(shelf.value(QStringLiteral("position")), 0, std::numeric_limits<int>::max(), &ignored) ||
             !numericInteger(shelf.value(QStringLiteral("created")), 0, std::numeric_limits<qint64>::max(), &ignored))
             return fail(QStringLiteral("The backup contains invalid collection metadata."));
         shelfIds.insert(id);
@@ -464,18 +465,22 @@ bool Store::importPortable(const QString &path, int *importedItems, QString *err
         payloadNames.append(name);
     }
 
-    QVector<int> payloadReferences(payloads.size(), 0);
+    QVector<int> payloadReferences(payloads.size(), 0), payloadItems(payloads.size(), -1);
     qint64 totalOwnedBytes = 0;
+    int itemNumber = -1;
     for (const auto &value : items) {
+        ++itemNumber;
         if (!value.isObject()) return fail(QStringLiteral("The backup contains invalid collection items."));
         const auto item = value.toObject();
         const QString shelfId = item.value(QStringLiteral("shelf")).toString();
         const QString type = item.value(QStringLiteral("type")).toString();
         const QString name = item.value(QStringLiteral("name")).toString();
         qint64 itemSize = 0, position = 0, created = 0;
-        if (!shelfIds.contains(shelfId) || !validItemType(type) || !safeText(name) || name.size() > 180 ||
+        if (!shelfIds.contains(shelfId) || !validItemType(type) || name.size() > MaxNameLength ||
+            // Earlier versions kept some texts without a name; they get one below.
+            (!safeText(name) && !(name.isEmpty() && type.startsWith(QStringLiteral("text/")))) ||
             !numericInteger(item.value(QStringLiteral("size")), 0, std::numeric_limits<qint64>::max(), &itemSize) ||
-            !numericInteger(item.value(QStringLiteral("position")), 0, MaxPortableItems, &position) ||
+            !numericInteger(item.value(QStringLiteral("position")), 0, std::numeric_limits<int>::max(), &position) ||
             !numericInteger(item.value(QStringLiteral("created")), 0, std::numeric_limits<qint64>::max(), &created) ||
             !item.value(QStringLiteral("owned")).isBool())
             return fail(QStringLiteral("The backup contains invalid collection items."));
@@ -491,6 +496,7 @@ bool Store::importPortable(const QString &path, int *importedItems, QString *err
                     ++payloadReferences[static_cast<int>(index)] != 1 ||
                     payloadSizes[static_cast<int>(index)] != itemSize - html.toUtf8().size())
                     return fail(QStringLiteral("The backup contains invalid owned-content references."));
+                payloadItems[static_cast<int>(index)] = itemNumber;
             } else {
                 const QString text = item.value(QStringLiteral("text")).toString();
                 const QString html = item.value(QStringLiteral("html")).toString();
@@ -516,7 +522,7 @@ bool Store::importPortable(const QString &path, int *importedItems, QString *err
     }
     for (int references : payloadReferences)
         if (references != 1) return fail(QStringLiteral("The backup has an unreferenced owned-content record."));
-    if (totalOwnedBytes > importedQuota) return fail(QStringLiteral("The backup's owned content exceeds its saved storage quota."));
+    // The quota limits what is added, not what is already kept: it may have been lowered since.
     qint64 claimedOwnedBytes = 0;
     if (!numericInteger(manifest.value(QStringLiteral("includedOwnedBytes")), 0, MaxOwnedBytes, &claimedOwnedBytes) || claimedOwnedBytes != totalOwnedBytes)
         return fail(QStringLiteral("The backup's owned-content size does not match its metadata."));
@@ -529,14 +535,7 @@ bool Store::importPortable(const QString &path, int *importedItems, QString *err
     QStringList stagedFiles;
     for (qsizetype i = 0; i < items.size(); ++i) newIds[i] = uniqueId(QStringLiteral("it_"));
     for (int payloadIndex = 0; payloadIndex < payloads.size(); ++payloadIndex) {
-        int itemIndex = -1;
-        for (int i = 0; i < items.size(); ++i) {
-            if (items[i].toObject().value(QStringLiteral("payload")).toInt(-1) == payloadIndex) {
-                itemIndex = i;
-                break;
-            }
-        }
-        if (itemIndex < 0) return fail(QStringLiteral("The backup has an unreferenced owned-content record."));
+        const int itemIndex = payloadItems[payloadIndex];
         const QString directory = m_root + QStringLiteral("/objects/") + newIds[itemIndex];
         if (!privateOwnedDirectory(directory)) {
             for (const auto &created : stagedFiles) removeOwnedPath(created);
@@ -639,7 +638,7 @@ bool Store::importPortable(const QString &path, int *importedItems, QString *err
         insert.addBindValue(newIds[i]);
         insert.addBindValue(item.value(QStringLiteral("shelf")).toString());
         insert.addBindValue(type);
-        insert.addBindValue(item.value(QStringLiteral("name")).toString());
+        insert.addBindValue(type.startsWith(QStringLiteral("text/")) ? textName(item.value(QStringLiteral("name")).toString(), text) : item.value(QStringLiteral("name")).toString());
         insert.addBindValue(itemPath);
         insert.addBindValue(text);
         insert.addBindValue(html);
@@ -658,6 +657,7 @@ bool Store::importPortable(const QString &path, int *importedItems, QString *err
         return fail(QStringLiteral("Couldn't commit the Shelf backup import."));
     }
     for (const auto &oldPath : std::as_const(oldOwnedPaths)) removeOwnedPath(oldPath);
+    pruneLearned();
     if (importedItems) *importedItems = items.size();
     return true;
 }
