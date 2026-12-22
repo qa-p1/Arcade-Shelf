@@ -30,6 +30,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - **On macOS, updating with "Start at login" off turns it off.** The installer looked for the login entry under its old
   name and left the real one.
 - The welcome text no longer says "Press  to open Shelf" when no shortcut is set.
+- When the desktop asks you to confirm the shortcut, you have two minutes instead of 30 seconds.
 
 ## [1.5.0] - 2026-12-15
 

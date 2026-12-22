@@ -129,14 +129,14 @@ class ShelfPortalRequest final : public QObject {
     Q_OBJECT
 public:
     using Completion = std::function<void(uint, const QVariantMap &)>;
-    ShelfPortalRequest(QString path, QObject *parent, Completion completion)
+    ShelfPortalRequest(QString path, QObject *parent, Completion completion, int deadlineMs = 30000)
         : QObject(parent), m_path(std::move(path)), m_completion(std::move(completion))
     {
         connectSignal();
         m_deadline.setSingleShot(true);
         QObject::connect(&m_deadline, &QTimer::timeout, this,
                          [this] { cancel(); finish(2, {{"timeout", true}}); });
-        m_deadline.start(30000);
+        m_deadline.start(deadlineMs);
     }
     ~ShelfPortalRequest() override { disconnectSignal(); }
     void setPath(const QString &path)
@@ -462,8 +462,7 @@ void Desktop::startPortalShortcut(quint64 generation)
                                                    QString bindSender = QDBusConnection::sessionBus().baseService();
                                                    bindSender.remove(QLatin1Char(':'));
                                                    bindSender.replace(QLatin1Char('.'), QLatin1Char('_'));
-                                                   auto *binding = new ShelfPortalRequest(QStringLiteral("/org/freedesktop/portal/desktop/request/%1/%2").arg(bindSender, bindToken), this,
-                                                                                          [this, generation](uint code, const QVariantMap &) {
+                                                   auto *binding = new ShelfPortalRequest(QStringLiteral("/org/freedesktop/portal/desktop/request/%1/%2").arg(bindSender, bindToken), this, [this, generation](uint code, const QVariantMap &) {
                                                                                               if (generation != d->generation) return;
                                                                                               if (code != 0) {
                                                                                                   clearShortcut();
@@ -471,8 +470,9 @@ void Desktop::startPortalShortcut(quint64 generation)
                                                                                                   return;
                                                                                               }
                                                                                               setShortcutStatus(QStringLiteral("Ready · %1").arg(d->accelerator));
-                                                                                              if (d->hyprland()) installHyprlandShortcut(generation);
-                                                                                          });
+                                                                                              if (d->hyprland()) installHyprlandShortcut(generation); },
+                                                                                          // The desktop may be asking the person to confirm the shortcut: time to find and read the question.
+                                                                                          120000);
                                                    const auto parsed = parseShortcut(d->accelerator);
                                                    QStringList modifiers = parsed.nativeModifiers;
                                                    modifiers.replaceInStrings(QStringLiteral("SUPER"), QStringLiteral("LOGO"));
